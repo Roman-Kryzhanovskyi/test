@@ -5,19 +5,6 @@
 #include "network_printer/printer_config.h"
 #include "esp_err.h"
 
-#ifndef PRINT_PORT
-#define PRINT_PORT 9100
-#endif
-#ifndef PRINTER_TCP_TASK_STACK_SIZE
-#define PRINTER_TCP_TASK_STACK_SIZE 4096
-#endif
-#ifndef PRINTER_TCP_TASK_PRIORITY
-#define PRINTER_TCP_TASK_PRIORITY 5
-#endif
-#ifndef PRINTER_TCP_RX_BUFFER_SIZE
-#define PRINTER_TCP_RX_BUFFER_SIZE 512
-#endif
-
 #ifdef __cplusplus
 extern "C" {
 #endif
