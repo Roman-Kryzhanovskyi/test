@@ -1,5 +1,20 @@
 #include "upnp.h"
 
+#include <errno.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lwip/sockets.h"
+#include "wifi_manager.h"
+
 /* ============ UPnP / SSDP Discovery =========================== */
 #if UPNP_ENABLE
 
