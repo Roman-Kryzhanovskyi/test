@@ -1,4 +1,5 @@
 #include "upnp.h"
+#include "printer_config.h"
 
 #include <errno.h>
 #include <stdbool.h>
