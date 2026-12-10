@@ -1,12 +1,12 @@
 #ifndef __WSD_PRINTER_H__
 #define __WSD_PRINTER_H__
 
-#include <stdbool.h>
-#include "esp_log.h"
+// #include <stdbool.h>
+// #include "esp_log.h"
 #include "esp_err.h"
-#include "esp_netif.h"
-#include "lwip/sockets.h"
-#include "esp_http_server.h"
+// #include "esp_netif.h"
+// #include "lwip/sockets.h"
+// #include "esp_http_server.h"
 
 /* ============================================================ */
 /* SERVICE ENABLE */
@@ -47,7 +47,6 @@
 
 /* ============================================================ */
 /* UPnP / SSDP SETTINGS */
-#define UPNP_PORT 1900
 #define UPNP_UUID "uuid:7475a000-0000-4000-8000-000000007476"
 #define UPNP_DEVICE_TYPE "urn:schemas-upnp-org:device:Printer:1"
 #define UPNP_DEVICE_XML_PATH "/upnp/device.xml"
@@ -73,8 +72,7 @@ extern "C" {
 esp_err_t wsd_printer_start(void);
 esp_err_t wsd_printer_upnp_register_http_handlers(httpd_handle_t server);
 
-esp_err_t wsd_printer_mdns_start(void);
-esp_err_t wsd_printer_upnp_start(void);
+
 esp_err_t wsd_printer_wsd_start(void);
 
 #ifdef __cplusplus

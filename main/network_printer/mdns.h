@@ -1,0 +1,17 @@
+#ifndef __MDNS_H__
+#define __MDNS_H__
+
+#include <stdlib.h>
+#include <string.h>
+// #include <stdbool.h>
+#include "wifi_manager.h"
+// #include "esp_log.h"
+#include "esp_err.h"
+// #include "esp_netif.h"
+// #include "lwip/sockets.h"
+// #include "esp_http_server.h"
+#include "printer_config.h"
+
+esp_err_t mdns_start(void);
+
+#endif
