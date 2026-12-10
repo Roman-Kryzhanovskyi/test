@@ -1,8 +1,10 @@
 idf_component_register(
     SRCS
         "wifi_manager.c"
-        "wsd_printer.c"
         "printer_tcp.c"
+        "network_printer/printer.c"
+        "network_printer/mdns_printer.c"
+        "network_printer/upnp.c"
         "net_sniffer.c"
         "main.c"
     INCLUDE_DIRS "."
