@@ -2,6 +2,7 @@
 #define PRINTER_TCP_H
 
 #include <stdint.h>
+#include "network_printer/printer_config.h"
 #include "esp_err.h"
 
 #ifndef PRINT_PORT
