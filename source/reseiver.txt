@@ -1,0 +1,49 @@
+$listener = New-Object System.Net.HttpListener
+
+$listener.Prefixes.Add("http://+:12345/event/")
+
+$listener.Start()
+
+
+Write-Host "GENA receiver listening on port 12345..."
+
+
+while ($listener.IsListening) {
+
+    $ctx = $listener.GetContext()
+
+    $req = $ctx.Request
+
+
+    Write-Host "`n========== GENA NOTIFY =========="
+
+    Write-Host "Method: $($req.HttpMethod)"
+
+    Write-Host "URL: $($req.Url)"
+
+    Write-Host "SID: $($req.Headers['SID'])"
+
+    Write-Host "SEQ: $($req.Headers['SEQ'])"
+
+    Write-Host "NT: $($req.Headers['NT'])"
+
+    Write-Host "NTS: $($req.Headers['NTS'])"
+
+
+    $reader = New-Object System.IO.StreamReader($req.InputStream)
+
+    $body = $reader.ReadToEnd()
+
+    $reader.Close()
+
+
+    Write-Host "Body:"
+
+    Write-Host $body
+
+
+    $ctx.Response.StatusCode = 200
+
+    $ctx.Response.Close()
+
+}

@@ -1,0 +1,484 @@
+
+<style>
+  .wifi-card {
+    --bg: #ffffff;
+    --surface: #f5f7fa;
+    --border: #d8dee9;
+    --text: #1b222c;
+    --muted: #5c6778;
+    --accent: #0f6cbd;
+    --accent-hover: #0b5394;
+    --danger: #b42318;
+    --danger-hover: #911b12;
+    --ok-bg: #ecfdf3;
+    --ok-border: #abefc6;
+    --ok-text: #067647;
+    --warn-bg: #fff8eb;
+    --warn-border: #fedf89;
+    --warn-text: #93370d;
+
+    max-width: 720px;
+    margin: 16px auto;
+    padding: 18px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    box-sizing: border-box;
+  }
+
+  .wifi-card *, .wifi-card *::before, .wifi-card *::after {
+    box-sizing: border-box;
+  }
+
+  .wifi-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .wifi-title {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 700;
+  }
+
+  .wifi-status-banner {
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--warn-border);
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    margin-bottom: 16px;
+    line-height: 1.4;
+  }
+
+  .wifi-status-banner.connected {
+    background: var(--ok-bg);
+    border-color: var(--ok-border);
+    color: var(--ok-text);
+  }
+
+  .wifi-status-main {
+    font-weight: 600;
+    font-size: 0.98rem;
+  }
+
+  .wifi-status-meta {
+    font-size: 0.85rem;
+    opacity: 0.9;
+    margin-top: 3px;
+  }
+
+  .wifi-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .wifi-hint {
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+
+  .wifi-form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  @media (min-width: 600px) {
+    .wifi-card {
+      padding: 22px;
+    }
+
+    .wifi-form-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .wifi-field-full {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .wifi-field label {
+    display: block;
+    font-size: 0.88rem;
+    font-weight: 600;
+    margin-bottom: 5px;
+    color: var(--text);
+  }
+
+  .wifi-field input,
+  .wifi-field select {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 0.96rem;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .wifi-field input:focus,
+  .wifi-field select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(15, 108, 189, 0.15);
+  }
+
+  .wifi-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .wifi-btn {
+    border: none;
+    border-radius: 10px;
+    padding: 11px 16px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, opacity 0.15s ease;
+    width: 100%;
+  }
+
+  @media (min-width: 600px) {
+    .wifi-btn {
+      width: auto;
+    }
+  }
+
+  .wifi-btn-secondary {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .wifi-btn-secondary:hover {
+    background: #e9eef5;
+  }
+
+  .wifi-btn-primary {
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .wifi-btn-primary:hover {
+    background: var(--accent-hover);
+  }
+
+  .wifi-btn-danger {
+    background: var(--danger);
+    color: #ffffff;
+  }
+
+  .wifi-btn-danger:hover {
+    background: var(--danger-hover);
+  }
+
+  .wifi-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .wifi-hidden {
+    display: none !important;
+  }
+</style>
+
+<section class="wifi-card" id="wifi-panel">
+  <div class="wifi-header">
+    <h2 class="wifi-title">Налаштування Wi-Fi</h2>
+  </div>
+
+  <div class="wifi-status-banner" id="wifi-status">
+    <div class="wifi-status-main" id="status-text">Перевірка стану з'єднання...</div>
+    <div class="wifi-status-meta" id="status-details"></div>
+  </div>
+
+  <div class="wifi-toolbar">
+    <button type="button" class="wifi-btn wifi-btn-secondary" id="btn-scan" onclick="scanNetworks()">
+      Сканувати мережі
+    </button>
+    <span class="wifi-hint" id="scan-hint">Натисніть для пошуку доступних мереж</span>
+  </div>
+
+  <div class="wifi-form-grid">
+    <div class="wifi-field wifi-field-full">
+      <label for="wifi-ssid-select">Мережа Wi-Fi (SSID)</label>
+      <select id="wifi-ssid-select" onchange="onNetworkSelect()">
+        <option value="">Спочатку проскануйте мережі</option>
+      </select>
+    </div>
+
+    <div class="wifi-field wifi-field-full wifi-hidden" id="manual-ssid-field">
+      <label for="wifi-ssid-manual">Назва мережі вручну</label>
+      <input type="text" id="wifi-ssid-manual" placeholder="Введіть назву Wi-Fi мережі">
+    </div>
+
+    <div class="wifi-field">
+      <label for="wifi-pass">Пароль</label>
+      <input type="password" id="wifi-pass" placeholder="Введіть пароль">
+    </div>
+
+    <div class="wifi-field">
+      <label for="wifi-auth">Тип шифрування</label>
+      <select id="wifi-auth">
+        <option value="WPA2" selected>WPA2 (WPA2-PSK)</option>
+        <option value="WPA2_WPA3">WPA2 / WPA3</option>
+        <option value="WPA3">WPA3</option>
+        <option value="WPA">WPA (WPA-PSK)</option>
+        <option value="OPEN">Без пароля (OPEN)</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="wifi-actions">
+    <button type="button" class="wifi-btn wifi-btn-primary" id="btn-action" onclick="handleActionButton()">
+      Підключитись
+    </button>
+  </div>
+</section>
+
+<script>
+let isConnected = false;
+let connectedSsid = "";
+let selectedSsid = "";
+let scannedNetworks = [];
+
+function getCurrentSsid() {
+  const select = document.getElementById("wifi-ssid-select");
+
+  if (select.value === "__manual__") {
+    return document.getElementById("wifi-ssid-manual").value.trim();
+  }
+
+  return select.value.trim();
+}
+
+function updateActionButtonLabel() {
+  const btn = document.getElementById("btn-action");
+  const currentSsid = getCurrentSsid();
+
+  if (isConnected && (currentSsid === "" || currentSsid === connectedSsid)) {
+    btn.textContent = "Відключитись";
+    btn.classList.remove("wifi-btn-primary");
+    btn.classList.add("wifi-btn-danger");
+  } else {
+    btn.textContent = "Підключитись";
+    btn.classList.remove("wifi-btn-danger");
+    btn.classList.add("wifi-btn-primary");
+  }
+}
+
+function renderStatus(data) {
+  const box = document.getElementById("wifi-status");
+  const textEl = document.getElementById("status-text");
+  const detailsEl = document.getElementById("status-details");
+
+  if (data && data.connected) {
+    isConnected = true;
+    connectedSsid = data.ssid || "";
+    box.classList.add("connected");
+    textEl.textContent = `Підключено до мережі: ${connectedSsid}`;
+    detailsEl.textContent =
+      `IP: ${data.ip || "-"} • Сигнал: ${data.rssi ?? "-"} dBm • Точка доступу: ${data.ap_enabled ? "увімкнена" : "вимкнена"}`;
+  } else {
+    isConnected = false;
+    connectedSsid = "";
+    box.classList.remove("connected");
+    textEl.textContent = "Не підключено до мережі";
+    detailsEl.textContent =
+      data && data.ap_enabled ? "Точка доступу активна" : "Точка доступу вимкнена";
+  }
+
+  updateActionButtonLabel();
+}
+
+function onNetworkSelect() {
+  const select = document.getElementById("wifi-ssid-select");
+  const manualField = document.getElementById("manual-ssid-field");
+  const manualInput = document.getElementById("wifi-ssid-manual");
+  const authSelect = document.getElementById("wifi-auth");
+
+  if (select.value === "__manual__") {
+    manualField.classList.remove("wifi-hidden");
+    manualInput.focus();
+    selectedSsid = manualInput.value.trim();
+  } else {
+    manualField.classList.add("wifi-hidden");
+    selectedSsid = select.value;
+
+    const network = scannedNetworks.find(net => net.ssid === selectedSsid);
+    if (network) {
+      authSelect.value = network.auth ? "WPA2" : "OPEN";
+    }
+  }
+
+  updateActionButtonLabel();
+}
+
+function fillNetworkList(networks) {
+  const select = document.getElementById("wifi-ssid-select");
+  const previousSsid = getCurrentSsid();
+
+  select.innerHTML = "";
+
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Оберіть Wi-Fi мережу...";
+  select.appendChild(placeholder);
+
+  networks.forEach(net => {
+    const option = document.createElement("option");
+    option.value = net.ssid || "";
+    option.textContent =
+      `${net.ssid || "(прихована мережа)"} — ${net.rssi} dBm${net.auth ? " • 🔒" : " • відкрита"}`;
+    select.appendChild(option);
+  });
+
+  const manualOption = document.createElement("option");
+  manualOption.value = "__manual__";
+  manualOption.textContent = "Інша мережа (ввести вручну)";
+  select.appendChild(manualOption);
+
+  if (previousSsid) {
+    const found = networks.some(net => net.ssid === previousSsid);
+    if (found) {
+      select.value = previousSsid;
+    } else {
+      select.value = "__manual__";
+      document.getElementById("manual-ssid-field").classList.remove("wifi-hidden");
+      document.getElementById("wifi-ssid-manual").value = previousSsid;
+    }
+  }
+}
+
+async function scanNetworks() {
+  const btnScan = document.getElementById("btn-scan");
+  const hint = document.getElementById("scan-hint");
+  const select = document.getElementById("wifi-ssid-select");
+
+  btnScan.disabled = true;
+  hint.textContent = "Сканування...";
+
+  try {
+    const res = await fetch("/api/wifi/scan");
+
+    if (!res.ok) {
+      throw new Error("Помилка HTTP: " + res.status);
+    }
+
+    const nets = await res.json();
+    scannedNetworks = Array.isArray(nets) ? nets : [];
+
+    fillNetworkList(scannedNetworks);
+    hint.textContent = `Знайдено мереж: ${scannedNetworks.length}`;
+  } catch (e) {
+    hint.textContent = "Помилка під час сканування";
+  } finally {
+    btnScan.disabled = false;
+    updateActionButtonLabel();
+  }
+}
+
+async function handleActionButton() {
+  const btn = document.getElementById("btn-action");
+  const currentSsid = getCurrentSsid();
+
+  btn.disabled = true;
+
+  try {
+    if (isConnected && (currentSsid === "" || currentSsid === connectedSsid)) {
+      await disconnectWifi();
+    } else {
+      await connectWifi();
+    }
+  } finally {
+    btn.disabled = false;
+    updateActionButtonLabel();
+  }
+}
+
+async function connectWifi() {
+  const ssid = getCurrentSsid();
+  const password = document.getElementById("wifi-pass").value;
+  const authMode = document.getElementById("wifi-auth").value;
+  const box = document.getElementById("wifi-status");
+  const textEl = document.getElementById("status-text");
+  const detailsEl = document.getElementById("status-details");
+
+  if (!ssid) {
+    alert("Оберіть або введіть назву Wi-Fi мережі");
+    return;
+  }
+
+  box.classList.remove("connected");
+  textEl.textContent = `Підключення до ${ssid}...`;
+  detailsEl.textContent = "Очікування відповіді від маршрутизатора та отримання IP";
+
+  try {
+    const res = await fetch("/api/wifi/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ssid,
+        password,
+        auth_mode: authMode
+      })
+    });
+
+    const result = await res.json();
+    renderStatus(result);
+
+    if (!result.connected) {
+      textEl.textContent = `Не вдалося підключитися до ${ssid}`;
+      detailsEl.textContent = "Перевірте пароль, тип шифрування або рівень сигналу";
+    }
+  } catch (e) {
+    textEl.textContent = "Помилка запиту підключення";
+    detailsEl.textContent = "Зв'язок із контролером перервано";
+  }
+}
+
+async function disconnectWifi() {
+  try {
+    await fetch("/api/wifi/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    });
+
+    await refreshStatus();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function refreshStatus() {
+  try {
+    const res = await fetch("/api/wifi/status");
+    const data = await res.json();
+    renderStatus(data);
+  } catch (e) {
+    // Ігноруємо тимчасову помилку під час перемикання інтерфейсів Wi-Fi
+  }
+}
+
+document.getElementById("wifi-ssid-manual").addEventListener("input", () => {
+  selectedSsid = getCurrentSsid();
+  updateActionButtonLabel();
+});
+
+refreshStatus();
+</script>
