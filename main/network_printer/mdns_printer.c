@@ -101,7 +101,7 @@ esp_err_t mdns_printer_start(void)
 #else  // MDNS_ENABLE = 0
 esp_err_t mdns_printer_start(void)
 {
-    ESP_LOGE("mDNS","сервіс вимкнено");
+    ESP_LOGI("mDNS", "сервіс вимкнено конфігурацією");
     return ESP_OK;
 }
 #endif /* mDNS service end */
