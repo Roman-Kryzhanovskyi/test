@@ -600,7 +600,7 @@ esp_err_t upnp_register_http_handlers(httpd_handle_t server){
 
 esp_err_t upnp_start(void)
 {
-    ESP_LOGE("UPNP", "сервіс вимкнено");
+    ESP_LOGI("UPNP", "сервіс вимкнено конфігурацією");
     return ESP_OK;
 }
 
