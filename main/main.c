@@ -14,47 +14,8 @@
 #define HTTP_SERVER_PORT                      80
 #define HTTP_SERVER_MAX_URI_HANDLERS          16
 #define HTTP_SERVER_LRU_PURGE                 1
-/*
-// --- WSD_PRINTER --- 
-#define WSD_ENABLE                            1     // 1 - увімкнено, 0 - вимкнено 
-#define WSD_CFG_DEVICE_UUID                   "cfe92100-67c4-11d4-a45f-64c6d22e0d87"
-#define WSD_CFG_MANUFACTURER                  "SEIKO EPSON"
-#define WSD_CFG_MANUFACTURER_URL              "http://www.epson.com"
-#define WSD_CFG_MODEL_NAME                    "EPSON L3260 Series"
-#define WSD_CFG_MODEL_NUMBER                  "L3260"
-#define WSD_CFG_FIRMWARE_VERSION              "24.XE13Q2"
-#define WSD_CFG_SERIAL_NUMBER                 "64C6D22E0D87"
-#define WSD_CFG_FRIENDLY_NAME                 "EPSON L3260 Series"
-#define WSD_CFG_PRESENTATION_URL              "http://%s:80/PRESENTATION/"
-#define WSD_CFG_PRINTER_STATE                 "Idle"
-#define WSD_CFG_PRINTER_STATE_REASON          "None"
-#define WSD_CFG_QUEUED_JOB_COUNT              0U
-#define WSD_CFG_ENABLE_WS_DISCOVERY           1
-#define WSD_CFG_HTTP_PORT                     80
-#define WSD_CFG_TASK_STACK_SIZE               8192
-#define WSD_CFG_TASK_PRIORITY                 5
-#define WSD_CFG_RX_BUFFER_SIZE                4096
-#define WSD_CFG_TX_BUFFER_SIZE                8192
 
-// --- UPNP_SERVICE / SSDP --- 
-#define UPNP_ENABLE                           1     // 1 - увімкнено, 0 - вимкнено 
-#define UPNP_PORT                             1900
-#define UPNP_MCAST_IP                         "239.255.255.250"
-#define UPNP_UUID                             "uuid:7475a000-0000-4000-8000-000000007476"
-#define UPNP_DEVICE_TYPE                      "urn:schemas-upnp-org:device:Basic:1"
-#define UPNP_FRIENDLY_NAME                    "HP 7475A Network Plotter"
-#define UPNP_MANUFACTURER                     "Hewlett-Packard"
-#define UPNP_MODEL_NAME                       "HP 7475A"
-#define UPNP_SERIAL_NUMBER                    "7475A-ESP32"
-#define UPNP_HTTP_PORT                        HTTP_SERVER_PORT
-#define UPNP_DEVICE_XML_PATH                  "/upnp/device.xml"
-#define UPNP_MAX_AGE_SECONDS                  1800
-#define UPNP_RX_BUFFER_SIZE                   1024
-#define UPNP_XML_BUFFER_SIZE                  2048
-#define UPNP_TASK_STACK_SIZE                  4096
-#define UPNP_TASK_PRIORITY                    4
-*/
-/* --- NET_SNIFFER --- */
+// --- NET_SNIFFER --- //
 #define NET_SNIFFER_LOG_UDP                   1
 #define NET_SNIFFER_LOG_TCP                   1
 #define NET_SNIFFER_UDP_IGNORE_PORT_1         53
@@ -80,11 +41,10 @@
 #include "freertos/task.h"
 #include "nvs_flash.h"
 
-// #include "mdns_service.h"
+#include "printer_mdns.h"
 #include "net_sniffer.h"
-#include "printer_tcp.h"
+#include "tcp_9100.h"
 #include "wifi_manager.h"
-#include "wsd_printer.h"
 
 static const char *TAG = "HPGL_PLOTTER";
 
@@ -259,7 +219,7 @@ static esp_err_t start_webserver(void)
 
     err = httpd_register_uri_handler(s_http_server, &favicon_uri);
     #if UPNP_ENABLE
-    if (err == ESP_OK) err = wsd_printer_upnp_register_http_handlers(s_http_server);
+    if (err == ESP_OK) err = upnp_register_http_handlers(s_http_server);
     #endif
     if (err == ESP_OK) err = httpd_register_uri_handler(s_http_server, &root_uri);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_http_server, &pens_uri);
@@ -287,9 +247,9 @@ static void start_network_services_if_ready(void)
     esp_err_t err = ESP_OK;
     err = start_webserver();
     if (err != ESP_OK) ESP_LOGE(TAG, "WEB server start: %s", esp_err_to_name(err));
-    err = printer_tcp_start(&s_printer_tcp_config);
+    err = tcp_9100_start(&s_printer_tcp_config);
     if (err != ESP_OK) ESP_LOGE(TAG, "TCP print start: %s", esp_err_to_name(err));
-    err = wsd_printer_start();
+    // err = wsd_printer_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "Помилка запуску WSD принтера: %s", esp_err_to_name(err));
 
 }

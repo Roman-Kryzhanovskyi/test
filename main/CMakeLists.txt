@@ -1,12 +1,10 @@
 idf_component_register(
     SRCS
-        "wifi_manager.c"
-        "wsd_printer.c"
-        "printer_tcp.c"
         "net_sniffer.c"
         "main.c"
     INCLUDE_DIRS "."
     REQUIRES
+        network_printer wifi_manager
         nvs_flash
         esp_wifi
         esp_netif

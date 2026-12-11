@@ -1,0 +1,123 @@
+#include "tcp_9100.h"
+
+static const char *TAG = "PRINTER_TCP";
+static uint16_t s_print_port;
+static uint32_t s_task_stack_size;
+static uint32_t s_task_priority;
+static uint32_t s_rx_buffer_size;
+static char *s_rx_buffer;
+static bool s_task_started;
+
+static void tcp_print_server_task(void *argument)
+{
+    (void)argument;
+
+    struct sockaddr_in dest_addr = {
+        .sin_addr.s_addr = htonl(INADDR_ANY),
+        .sin_family = AF_INET,
+        .sin_port = htons(s_print_port),
+    };
+
+    int listen_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+    if (listen_sock < 0) {
+        ESP_LOGE(TAG, "Не вдалося створити сокет порту %u (errno=%d)",
+                 (unsigned)s_print_port, errno);
+        s_task_started = false;
+        free(s_rx_buffer);
+        s_rx_buffer = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    int reuse = 1;
+    (void)setsockopt(listen_sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+
+    if (bind(listen_sock, (struct sockaddr *)&dest_addr, sizeof(dest_addr)) < 0) {
+        ESP_LOGE(TAG, "Помилка bind порту %u (errno=%d)",
+                 (unsigned)s_print_port, errno);
+        close(listen_sock);
+        s_task_started = false;
+        free(s_rx_buffer);
+        s_rx_buffer = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    if (listen(listen_sock, 1) < 0) {
+        ESP_LOGE(TAG, "Помилка listen порту %u (errno=%d)",
+                 (unsigned)s_print_port, errno);
+        close(listen_sock);
+        s_task_started = false;
+        free(s_rx_buffer);
+        s_rx_buffer = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ESP_LOGI(TAG, "Сервер RAW-друку TCP/%u очікує завдання...",
+             (unsigned)s_print_port);
+
+    for (;;) {
+        struct sockaddr_storage source_addr;
+        socklen_t addr_len = sizeof(source_addr);
+        int sock = accept(listen_sock, (struct sockaddr *)&source_addr, &addr_len);
+        if (sock < 0) {
+            ESP_LOGW(TAG, "TCP/%u: accept помилка (errno=%d)",
+                     (unsigned)s_print_port, errno);
+            continue;
+        }
+
+        ESP_LOGI(TAG, "Прийнято вхідне з'єднання друку");
+        int len;
+        while ((len = recv(sock, s_rx_buffer, s_rx_buffer_size - 1U, 0)) > 0) {
+            s_rx_buffer[len] = '\0';
+            printf("%s", s_rx_buffer);
+        }
+        if (len < 0) {
+            ESP_LOGW(TAG, "TCP/%u: recv помилка (errno=%d)",
+                     (unsigned)s_print_port, errno);
+        }
+        printf("\n");
+        ESP_LOGI(TAG, "Завдання друку завершено");
+        close(sock);
+    }
+}
+
+esp_err_t tcp_9100_start(const printer_tcp_config_t *config)
+{
+    if (s_task_started) return ESP_OK;
+
+    s_print_port = PRINT_PORT;
+    s_task_stack_size = PRINTER_TCP_TASK_STACK_SIZE;
+    s_task_priority = PRINTER_TCP_TASK_PRIORITY;
+    s_rx_buffer_size = PRINTER_TCP_RX_BUFFER_SIZE;
+
+    if (config) {
+        if (config->port) s_print_port = config->port;
+        if (config->task_stack_size) s_task_stack_size = config->task_stack_size;
+        if (config->task_priority) s_task_priority = config->task_priority;
+        if (config->rx_buffer_size) s_rx_buffer_size = config->rx_buffer_size;
+    }
+
+    if (!s_print_port || s_rx_buffer_size < 2 || !s_task_stack_size) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    s_rx_buffer = malloc(s_rx_buffer_size);
+    if (!s_rx_buffer) return ESP_ERR_NO_MEM;
+
+    s_task_started = true;
+    const BaseType_t result = xTaskCreate(tcp_print_server_task,
+                                          "tcp_print_server",
+                                          s_task_stack_size, NULL,
+                                          (UBaseType_t)s_task_priority, NULL);
+    if (result != pdPASS) {
+        s_task_started = false;
+        free(s_rx_buffer);
+        s_rx_buffer = NULL;
+        ESP_LOGE(TAG, "Не вдалося створити задачу TCP/%u", (unsigned)s_print_port);
+        return ESP_ERR_NO_MEM;
+    }
+
+    return ESP_OK;
+}

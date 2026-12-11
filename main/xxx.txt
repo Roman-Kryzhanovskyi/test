@@ -1,0 +1,2 @@
+активація ідф в папці
+. /home/u/.espressif/v6.1.1/esp-idf/export.sh
