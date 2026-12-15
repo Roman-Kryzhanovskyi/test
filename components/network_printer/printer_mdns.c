@@ -1,6 +1,4 @@
-#include "printer_config.h"
 #include "printer_mdns.h"
-#include "mdns.h"
 
 static const char *TAG = "mDNS";
 
@@ -46,7 +44,7 @@ esp_err_t mdns_start(void)
 
     static mdns_txt_item_t grbl_txt_data[] = {
         {"txtvers", "1"},
-        // {"qtotal",  "1"},                           // кількість черг друку
+        {"protovers","1"},
         // {"pdl",     MDNS_GRBL_PDL_VALUE},               // підтримувані формати (критично для старту завдання).
         {"proto",   MDNS_GRBL_PROTOCOL},
         {"formats", MDNS_GRBL_FORMATS},
@@ -67,7 +65,7 @@ esp_err_t mdns_start(void)
         mdns_free();
         return err;
     }
-    ESP_LOGI(TAG, "Огошено HPGL сервіс порт TCP/%u", PRINT_PORT);
+    ESP_LOGI(TAG, "Оголошено HPGL-сервіс на TCP/%u", PRINT_PORT);
 
     err = mdns_service_add(
         DEVICE_NAME,
@@ -83,11 +81,11 @@ esp_err_t mdns_start(void)
         mdns_free();
         return err;
     }
-    ESP_LOGI(TAG, "Оголошено GRBL сервіс порт TCP/%u", GRBL_PORT);
+    ESP_LOGI(TAG, "Оголошено GRBL-сервіс на TCP/%u", GRBL_PORT);
 
     s_mdns_started = true;
 
-    ESP_LOGI(TAG, "Оголошено %s.local, (HPGL)TCP/%u, (GRBL)TCP/%u ",
+    ESP_LOGI(TAG, "%s.local | HPGL TCP/%u | GRBL TCP/%u",
              MDNS_HOSTNAME, PRINT_PORT, GRBL_PORT);
 
     return ESP_OK;

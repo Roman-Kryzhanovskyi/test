@@ -1,11 +1,11 @@
-#ifndef __WSD_PRINTER_H__
-#define __WSD_PRINTER_H__
+#ifndef __PRINTER_CONFIG_H__
+#define __PRINTER_CONFIG_H__
 
 
 /* ============================================================ */
 /* SERVICE ENABLE */
 #define MDNS_ENABLE 1
-#define UPNP_ENABLE 0
+#define UPNP_ENABLE 1
 #define WSD_ENABLE 0
 
 /* ============================================================ */
@@ -43,6 +43,7 @@
 /* UPnP / SSDP SETTINGS */
 #define UPNP_UUID "uuid:7475a000-0000-4000-8000-000000007476"
 #define UPNP_DEVICE_TYPE "urn:schemas-upnp-org:device:Printer:1"
+#define UPNP_PRINT_SERVICE_TYPE "urn:schemas-upnp-org:service:PrintBasic:1"
 // <device>
 //     <deviceType>urn:schemas-upnp-org:device:Printer:1</deviceType>
 //     <friendlyName>HPGL Plotter / GRBL Bridge</friendlyName>
@@ -69,6 +70,17 @@
 #define WSD_TASK_STACK_SIZE 4096
 #define WSD_TASK_PRIORITY 4
 
+/* ============================================================ */
+/* UPnP PRINT BASIC SETTINGS */
+
+#define UPNP_STATE_IDLE       0
+#define UPNP_STATE_PROCESSING 1
+#define UPNP_STATE_STOPPED    2
+
+/* Вибір стану принтера */
+#define UPNP_PRINTER_STATE UPNP_STATE_PROCESSING
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -78,4 +90,4 @@ extern "C" {
 }
 #endif
 
-#endif // __WSD_PRINTER_H__
+#endif // __PRINTER_CONFIG_H__

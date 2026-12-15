@@ -1,17 +1,39 @@
 #include "printer_upnp.h"
+#include <stdio.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <errno.h>
+#include <sys/time.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lwip/inet.h"
+#include "lwip/netdb.h"
+#include "lwip/sockets.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "wifi_manager.h"
 
 /* ============ UPnP / SSDP Discovery =========================== */
 #if UPNP_ENABLE
 
 static const char *TAG = "UPNP";
 static char s_rx_buffer[RX_BUFFER_SIZE];
-static bool s_started = false;
+static volatile bool s_started = false;
+static volatile bool s_stop_requested = false;
+static TaskHandle_t s_task_handle = NULL;
+static int s_job_id = 0;
+static bool s_job_active = false;
+static uint32_t s_job_bytes = 0;
 
 /* Усі SSDP-представлення нашого пристрою */
 static const char *const ssdp_targets[] = {
     "upnp:rootdevice",
     UPNP_UUID,
-    UPNP_DEVICE_TYPE
+    UPNP_DEVICE_TYPE,
+    UPNP_PRINT_SERVICE_TYPE
 };
 
 /* ---------------------------------------------------------------
@@ -430,7 +452,7 @@ static void upnp_ssdp_task(void *argument)
     const TickType_t announce_period =
         pdMS_TO_TICKS((UPNP_MAX_AGE_SECONDS / 2U) * 1000U);
 
-    for (;;) {
+    while (!s_stop_requested) {
         struct sockaddr_in sender;
         socklen_t sender_len = sizeof(sender);
 
@@ -459,6 +481,12 @@ static void upnp_ssdp_task(void *argument)
             last_announce = xTaskGetTickCount();
         }
     }
+
+    announce_all(sock, "ssdp:byebye");
+    close(sock);
+    s_started = false;
+    s_task_handle = NULL;
+    vTaskDelete(NULL);
 }
 
 /* ---------------------------------------------------------------
@@ -471,6 +499,7 @@ esp_err_t upnp_start(void)
         return ESP_OK;
     }
 
+    s_stop_requested = false;
     s_started = true;
 
     const BaseType_t result = xTaskCreate(
@@ -479,7 +508,7 @@ esp_err_t upnp_start(void)
         UPNP_TASK_STACK_SIZE,
         NULL,
         (UBaseType_t)UPNP_TASK_PRIORITY,
-        NULL
+        &s_task_handle
     );
 
     if (result != pdPASS) {
@@ -491,93 +520,187 @@ esp_err_t upnp_start(void)
     return ESP_OK;
 }
 
+esp_err_t upnp_stop(void)
+{
+    if (!s_started) return ESP_OK;
+    s_stop_requested = true;
+    /* recvfrom має тайм-аут 10 секунд; task сам надішле byebye і закриє socket. */
+    return ESP_OK;
+}
+
 /* ---------------------------------------------------------------
  * UPnP device description
  * ------------------------------------------------------------- */
 
-static esp_err_t upnp_device_get_device_xml(
-    httpd_req_t *req)
+static const char upnp_device_xml_template[] =
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+    "<root xmlns=\"urn:schemas-upnp-org:device-1-0\">"
+    "<specVersion><major>1</major><minor>0</minor></specVersion>"
+    "<device><deviceType>" UPNP_DEVICE_TYPE "</deviceType>"
+    "<friendlyName>" DEVICE_NAME "</friendlyName>"
+    "<manufacturer>" MANUFACTURER "</manufacturer>"
+    "<modelName>" MODEL_NAME "</modelName>"
+    "<modelNumber>" MODEL_NUMBER "</modelNumber>"
+    "<serialNumber>" SERIAL_NUMBER "</serialNumber>"
+    "<UDN>" UPNP_UUID "</UDN>"
+    "<serviceList><service>"
+    "<serviceType>" UPNP_PRINT_SERVICE_TYPE "</serviceType>"
+    "<serviceId>urn:upnp-org:serviceId:1</serviceId>"
+    "<SCPDURL>/upnp/PrintBasic.xml</SCPDURL>"
+    "<controlURL>/upnp/control/PrintBasic</controlURL>"
+    "<eventSubURL>/upnp/event/PrintBasic</eventSubURL>"
+    "</service></serviceList></device></root>";
+
+static const char upnp_scpd_xml[] =
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+    "<scpd xmlns=\"urn:schemas-upnp-org:service-1-0\">"
+    "<specVersion><major>1</major><minor>0</minor></specVersion>"
+    "<actionList>"
+    "<action><name>CreateJob</name></action>"
+    "<action><name>CancelJob</name></action>"
+    "<action><name>GetPrinterAttributes</name></action>"
+    "<action><name>GetJobAttributes</name></action>"
+    "</actionList><serviceStateTable>"
+    "<stateVariable sendEvents=\"yes\"><name>PrinterState</name><dataType>string</dataType><allowedValueList><allowedValue>idle</allowedValue><allowedValue>processing</allowedValue><allowedValue>stopped</allowedValue></allowedValueList></stateVariable>"
+    "<stateVariable sendEvents=\"yes\"><name>PrinterStateReasons</name><dataType>string</dataType></stateVariable>"
+    "<stateVariable sendEvents=\"yes\"><name>JobIdList</name><dataType>string</dataType></stateVariable>"
+    "<stateVariable sendEvents=\"yes\"><name>JobEndState</name><dataType>string</dataType></stateVariable>"
+    "<stateVariable sendEvents=\"yes\"><name>JobMediaSheetsCompleted</name><dataType>ui4</dataType></stateVariable>"
+    "</serviceStateTable></scpd>";
+
+static esp_err_t upnp_device_get_device_xml(httpd_req_t *req)
 {
-    char xml[UPNP_XML_BUFFER_SIZE];
-    char ip[16];
-
-    get_sta_ip(ip, sizeof(ip));
-
-    const int len = snprintf(xml, sizeof(xml),
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
-        "<root xmlns=\"urn:schemas-upnp-org:device-1-0\">"
-        "<specVersion>"
-        "<major>1</major>"
-        "<minor>0</minor>"
-        "</specVersion>"
-        "<URLBase>http://%s:%u/</URLBase>"
-        "<device>"
-        "<deviceType>%s</deviceType>"
-        "<friendlyName>%s</friendlyName>"
-        "<manufacturer>%s</manufacturer>"
-        "<modelName>%s</modelName>"
-        "<serialNumber>%s</serialNumber>"
-        "<UDN>%s</UDN>"
-        "<presentationURL>http://%s:%u/</presentationURL>"
-        "</device>"
-        "</root>",
-
-        ip, (unsigned)HTTP_PORT,
-        UPNP_DEVICE_TYPE,
-        DEVICE_NAME,
-        MANUFACTURER,
-        MODEL_NAME,
-        SERIAL_NUMBER,
-        UPNP_UUID,
-        ip, (unsigned)HTTP_PORT
-    );
-
-    if (len < 0 || (size_t)len >= sizeof(xml)) {
-        httpd_resp_send_err(req,
-                            HTTPD_500_INTERNAL_SERVER_ERROR,
-                            "Description too large");
-        return ESP_FAIL;
-    }
-
-    char cache_control[40];
-
-    snprintf(cache_control, sizeof(cache_control),
-             "max-age=%u",
-             (unsigned)UPNP_MAX_AGE_SECONDS);
-
     httpd_resp_set_type(req, "text/xml; charset=utf-8");
-    httpd_resp_set_hdr(req, "Cache-Control", cache_control);
+    httpd_resp_set_hdr(req, "Cache-Control", "max-age=1800");
+    return httpd_resp_send(req, upnp_device_xml_template, HTTPD_RESP_USE_STRLEN);
+}
 
-    return httpd_resp_send(req, xml, len);
+static esp_err_t upnp_get_scpd(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "text/xml; charset=utf-8");
+    return httpd_resp_send(req, upnp_scpd_xml, HTTPD_RESP_USE_STRLEN);
+}
+
+static bool body_has(const char *body, const char *tag, char *out, size_t out_size)
+{
+    char open_tag[64], close_tag[64];
+    snprintf(open_tag, sizeof(open_tag), "<%s>", tag);
+    snprintf(close_tag, sizeof(close_tag), "</%s>", tag);
+    const char *a = strstr(body, open_tag);
+    if (!a) return false;
+    a += strlen(open_tag);
+    const char *b = strstr(a, close_tag);
+    if (!b) return false;
+    size_t n = (size_t)(b-a);
+    if (n >= out_size) n = out_size-1;
+    memcpy(out, a, n); out[n] = 0;
+    return true;
+}
+
+static esp_err_t upnp_soap_control(httpd_req_t *req)
+{
+    if (req->content_len == 0 || req->content_len > 4096)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid SOAP body size");
+    char *body = calloc(1, req->content_len + 1);
+    if (!body) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+    int got = 0;
+    while (got < req->content_len) {
+        int n = httpd_req_recv(req, body + got, req->content_len - got);
+        if (n <= 0) { free(body); return ESP_FAIL; }
+        got += n;
+    }
+    char action[64] = {0};
+    /* SOAPAction має вигляд "service-type#Action". */
+    char soap_action[160] = {0};
+    if (httpd_req_get_hdr_value_str(req, "SOAPAction", soap_action, sizeof(soap_action)) == ESP_OK) {
+        char *hash = strrchr(soap_action, '#');
+        if (hash) {
+            ++hash;
+            size_t n = strcspn(hash, "\"");
+            if (n >= sizeof(action)) n = sizeof(action) - 1;
+            memcpy(action, hash, n); action[n] = 0;
+        }
+    }
+    /* Деякі клієнти некоректно формують SOAPAction — визначаємо за тілом. */
+    if (!action[0]) {
+        if (strstr(body, ":CreateJob") || strstr(body, "<CreateJob")) strcpy(action, "CreateJob");
+        else if (strstr(body, ":CancelJob") || strstr(body, "<CancelJob")) strcpy(action, "CancelJob");
+        else if (strstr(body, ":GetPrinterAttributes") || strstr(body, "<GetPrinterAttributes")) strcpy(action, "GetPrinterAttributes");
+        else if (strstr(body, ":GetJobAttributes") || strstr(body, "<GetJobAttributes")) strcpy(action, "GetJobAttributes");
+    }
+    char response[1200];
+    const char *state = "idle";
+#if defined(UPNP_PRINTER_STATE) && UPNP_PRINTER_STATE == UPNP_STATE_PROCESSING
+    state = "processing";
+#elif defined(UPNP_PRINTER_STATE) && UPNP_PRINTER_STATE == UPNP_STATE_STOPPED
+    state = "stopped";
+#endif
+    if (!strcmp(action,"CreateJob")) {
+        s_job_id++; if (s_job_id <= 0) s_job_id = 1;
+        s_job_active = true; s_job_bytes = 0;
+        char ip[16]; get_sta_ip(ip,sizeof(ip));
+        snprintf(response,sizeof(response), "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:CreateJobResponse xmlns:u=\"%s\"><JobId>%d</JobId><DataSink>http://%s:%u/upnp/datasink</DataSink></u:CreateJobResponse></s:Body></s:Envelope>", UPNP_PRINT_SERVICE_TYPE, s_job_id, ip, (unsigned)HTTP_PORT);
+    } else if (!strcmp(action,"CancelJob")) {
+        s_job_active = false;
+        snprintf(response,sizeof(response),"<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:CancelJobResponse xmlns:u=\"%s\"></u:CancelJobResponse></s:Body></s:Envelope>",UPNP_PRINT_SERVICE_TYPE);
+    } else if (!strcmp(action,"GetPrinterAttributes")) {
+        snprintf(response,sizeof(response),"<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:GetPrinterAttributesResponse xmlns:u=\"%s\"><PrinterState>%s</PrinterState><PrinterStateReasons>none</PrinterStateReasons><JobIdList>%s</JobIdList></u:GetPrinterAttributesResponse></s:Body></s:Envelope>",UPNP_PRINT_SERVICE_TYPE,state,s_job_active?"1":"");
+    } else if (!strcmp(action,"GetJobAttributes")) {
+        snprintf(response,sizeof(response),"<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:GetJobAttributesResponse xmlns:u=\"%s\"><JobName>HPGL test job</JobName><JobOriginatingUserName>UPnP client</JobOriginatingUserName><JobMediaSheetsCompleted>0</JobMediaSheetsCompleted></u:GetJobAttributesResponse></s:Body></s:Envelope>",UPNP_PRINT_SERVICE_TYPE);
+    } else {
+        free(body); httpd_resp_set_status(req,"500 Internal Server Error");
+        httpd_resp_set_type(req,"text/xml");
+        return httpd_resp_sendstr(req,"<s:Fault xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><faultcode>s:Client</faultcode><faultstring>Invalid Action</faultstring></s:Fault>");
+    }
+    free(body);
+    httpd_resp_set_type(req,"text/xml; charset=utf-8");
+    httpd_resp_set_hdr(req,"EXT","");
+    return httpd_resp_sendstr(req,response);
+}
+
+static esp_err_t upnp_datasink(httpd_req_t *req)
+{
+    if (!s_job_active) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "No active job");
+    char buf[512]; int remaining = req->content_len;
+    while (remaining > 0) {
+        int want = remaining > (int)sizeof(buf) ? sizeof(buf) : remaining;
+        int n = httpd_req_recv(req, buf, want);
+        if (n <= 0) return ESP_FAIL;
+        s_job_bytes += (uint32_t)n; remaining -= n;
+        ESP_LOG_BUFFER_HEXDUMP(TAG, buf, n, ESP_LOG_DEBUG);
+    }
+    ESP_LOGI(TAG,"DataSink: прийнято %lu байт HPGL (поки без реального друку)",(unsigned long)s_job_bytes);
+    httpd_resp_set_status(req,"200 OK");
+    return httpd_resp_sendstr(req,"OK");
+}
+
+static esp_err_t upnp_event_stub(httpd_req_t *req)
+{
+    /* GENA потребує обробки SUBSCRIBE/renew/UNSUBSCRIBE та NOTIFY. */
+    httpd_resp_set_status(req,"501 Not Implemented");
+    return httpd_resp_sendstr(req,"GENA subscription not implemented");
 }
 
 /* ---------------------------------------------------------------
  * HTTP handler registration
  * ------------------------------------------------------------- */
 
-static const httpd_uri_t upnp_device_xml = {
-    .uri = UPNP_DEVICE_XML_PATH,
-    .method = HTTP_GET,
-    .handler = upnp_device_get_device_xml
-};
+static const httpd_uri_t upnp_device_xml = { .uri=UPNP_DEVICE_XML_PATH, .method=HTTP_GET, .handler=upnp_device_get_device_xml };
+static const httpd_uri_t upnp_scpd_uri = { .uri="/upnp/PrintBasic.xml", .method=HTTP_GET, .handler=upnp_get_scpd };
+static const httpd_uri_t upnp_control_uri = { .uri="/upnp/control/PrintBasic", .method=HTTP_POST, .handler=upnp_soap_control };
+static const httpd_uri_t upnp_datasink_uri = { .uri="/upnp/datasink", .method=HTTP_POST, .handler=upnp_datasink };
+static const httpd_uri_t upnp_event_uri = { .uri="/upnp/event/PrintBasic", .method=HTTP_ANY, .handler=upnp_event_stub };
 
-esp_err_t upnp_register_http_handlers(httpd_handle_t server){
-    static const char *TAG = "NETWORK DEVICE";
+esp_err_t upnp_register_http_handlers(httpd_handle_t server)
+{
     if (!server) return ESP_ERR_INVALID_ARG;
-             esp_err_t err = httpd_register_uri_handler(server, &upnp_device_xml);
-    //if (err == ESP_OK) err = httpd_register_uri_handler(server, &upnp_PrintBasic_xml);
-    //if (err == ESP_OK) err = httpd_register_uri_handler(server, &upnp_gena_subscribe);
-    //if (err == ESP_OK) err = httpd_register_uri_handler(server, &upnp_gena_unsubscribe);
-    //if (err == ESP_OK) err = httpd_register_uri_handler(server, &upnp_control);
-
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Не вдалося зареєструвати HTTP обробники UPNP: %s", esp_err_to_name(err));
-        return err;
+    const httpd_uri_t *uris[] = { &upnp_device_xml, &upnp_scpd_uri, &upnp_control_uri, &upnp_datasink_uri, &upnp_event_uri };
+    for (size_t i=0; i<sizeof(uris)/sizeof(uris[0]); ++i) {
+        esp_err_t err = httpd_register_uri_handler(server, uris[i]);
+        if (err != ESP_OK) { ESP_LOGE(TAG,"UPnP URI registration failed: %s",esp_err_to_name(err)); return err; }
     }
-
-    ESP_LOGI(TAG, "HTTP обробники зареєстровано");
+    ESP_LOGI(TAG,"UPnP HTTP endpoints registered (GENA is a stub)");
     return ESP_OK;
-
 }
 
 #else /* UPNP_ENABLE = 0 */
@@ -587,6 +710,8 @@ esp_err_t upnp_start(void)
     ESP_LOGE("UPNP", "сервіс вимкнено");
     return ESP_OK;
 }
+
+esp_err_t upnp_stop(void) { return ESP_OK; }
 
 esp_err_t upnp_register_http_handlers(httpd_handle_t server)
 {
