@@ -11,15 +11,15 @@
 /* ============================================================ */
 /* COMMON DEVICE SETTINGS */
 #define DEVICE_NAME "HPGL Plotter / GRBL Bridge" // "HP 7475A Network Plotter"
-#define MANUFACTURER "Network Plotter"  // "Hewlett-Packard"
-#define MODEL_NAME "ESP32 HPGL Plotter"           // "HP 7475A"
+#define MANUFACTURER "Custom-built"  // "Home made"
+#define MODEL_NAME "GRBL/HPGL Plotter"           // "HP 7475A"
 #define MODEL_NUMBER "GRBL/HPGL-v01"
 #define SERIAL_NUMBER "ESP32-000001"
 #define FIRMWARE_VERSION "1.0.0"
 #define DEVICE_CATEGORY "Printers"
-#define DEVICE_INFO "HP-GL plotter. RAW print data is accepted on TCP port 9100."
-#define PRINTER_DEVICE_ID "MFG:Hewlett-Packard;MDL:HP 7475A;CMD:HPGL;CLS:PRINTER;"
-#define UPNP_DEVICE_ID "MANUFACTURER:Network Plotter;MODEL:ESP32 HPGL Plotter;COMMAND SET:HPGL;"
+#define DEVICE_INFO "HP-GL plotter. RAW print data is accepted on TCP port 9100 and GRBL G-code commands on TCP port 9101. HTTP web interface on port 80."
+// #define IEEE1284_DEVICE_ID "MANUFACTURER:" MANUFACTURER ";MODEL:" MODEL_NAME ";COMMAND SET:HPGL;COMMENT:" DEVICE_INFO ";"
+#define IEEE1284_DEVICE_ID "MFG:" MANUFACTURER ";MDL:" MODEL_NAME ";CMD:HPGL;CLS:PRINTER;DES:" DEVICE_INFO ";"
 #define PRINTER_LOCATION ""
 #define PRINT_PORT 9100
 #define GRBL_PORT 9101
@@ -36,13 +36,23 @@
 #define MDNS_PRINTER_SERVICE_TYPE "_pdl-datastream"
 #define MDNS_PRINTER_PDL_VALUE "application/vnd.hp-HPGL"
 #define MDNS_GRBL_SERVICE_TYPE "_grbl"
-#define MDNS_GRBL_PDL_VALUE "application/vnd.hp-HPGL"
-#define UART_FORMAT     "115200-8N1"
+#define MDNS_GRBL_PROTOCOL "grbl"
+#define MDNS_GRBL_FORMATS      ".nc,.gcode,.grbl"
 
 /* ============================================================ */
 /* UPnP / SSDP SETTINGS */
 #define UPNP_UUID "uuid:7475a000-0000-4000-8000-000000007476"
 #define UPNP_DEVICE_TYPE "urn:schemas-upnp-org:device:Printer:1"
+// <device>
+//     <deviceType>urn:schemas-upnp-org:device:Printer:1</deviceType>
+//     <friendlyName>HPGL Plotter / GRBL Bridge</friendlyName>
+//     <manufacturer>Custom-built</manufacturer>
+//     <modelName>GRBL/HPGL Plotter</modelName>
+//     <modelNumber>GRBL/HPGL-v01</modelNumber>
+//     <serialNumber>ESP32-000001</serialNumber>
+//     <UDN>uuid:7475a000-0000-4000-8000-000000007476</UDN>
+//     <presentationURL>http://plotter.local/</presentationURL>
+// </device>
 #define UPNP_DEVICE_XML_PATH "/upnp/device.xml"
 #define UPNP_MAX_AGE_SECONDS 1800
 #define UPNP_XML_BUFFER_SIZE 1024

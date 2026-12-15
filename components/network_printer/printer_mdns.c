@@ -2,18 +2,19 @@
 #include "printer_mdns.h"
 #include "mdns.h"
 
+static const char *TAG = "mDNS";
+
 #if (MDNS_ENABLE)
-#include "mdns.h"
 
 static bool s_mdns_started = false;
+
 #define _STR(x) #x
 #define STR(x)  _STR(x)
 
 esp_err_t mdns_start(void)
 {
-    static const char *TAG = "mDNS";
     if (s_mdns_started) {
-        ESP_LOGD(TAG, "Cервіс вже запущено");
+        ESP_LOGW(TAG, "Сервіс вже запущено");
         return ESP_OK;
     }
 
@@ -22,28 +23,20 @@ esp_err_t mdns_start(void)
         ESP_LOGE(TAG, "mdns_init: %s", esp_err_to_name(err));
         return err;
     }
-    // ESP_LOGI(TAG, "mDNS init OK");
+    ESP_LOGI(TAG, "mDNS init OK");
 
     err = mdns_hostname_set(MDNS_HOSTNAME);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "mdns_hostname_set: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "hostname_set: %s", esp_err_to_name(err));
         mdns_free();
         return err;
     }
-    // ESP_LOGI(TAG, "Hostname: %s.local", MDNS_HOSTNAME);
+    ESP_LOGI(TAG, "hostname: %s.local", MDNS_HOSTNAME);
 
-    err = mdns_instance_name_set(DEVICE_NAME);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "mdns_instance_name_set: %s", esp_err_to_name(err));
-        mdns_free();
-        return err;
-    }
-    // ESP_LOGI(TAG, "Devicename: %s", DEVICE_NAME);
-
-    static const mdns_txt_item_t hpgl_txt_data[] = {
+    static mdns_txt_item_t hpgl_txt_data[] = {
         {"txtvers", "1"},                          // завжди перший ключ (версія TXT-запису)
         {"qtotal",  "1"},                           // кількість черг друку
-        {"ty",      MANUFACTURER " " MODEL_NAME},   // назва моделі принтера для відображення користувачу
+        {"ty",      MANUFACTURER " " MODEL_NAME},   // виробник
         // {"product", "(Text only)"},                // назва продукту в дужках для підбору драйвера/профілю
         {"product", "(HPGL Plotter)"},                // назва продукту в дужках для підбору драйвера/профілю
         {"pdl",     MDNS_PRINTER_PDL_VALUE},               // підтримувані формати друку (критично для старту завдання).
@@ -51,11 +44,12 @@ esp_err_t mdns_start(void)
         {"adminurl", "http://" MDNS_HOSTNAME ".local:" STR(HTTP_PORT) "/"}
     };
 
-    static const mdns_txt_item_t grbl_txt_data[] = {
+    static mdns_txt_item_t grbl_txt_data[] = {
         {"txtvers", "1"},
         // {"qtotal",  "1"},                           // кількість черг друку
         // {"pdl",     MDNS_GRBL_PDL_VALUE},               // підтримувані формати (критично для старту завдання).
-        {"proto",   "grbl"},
+        {"proto",   MDNS_GRBL_PROTOCOL},
+        {"formats", MDNS_GRBL_FORMATS},
         {"note",    "Direct GRBL G-code control"}
     };
 
@@ -64,7 +58,7 @@ esp_err_t mdns_start(void)
         MDNS_PRINTER_SERVICE_TYPE,
         MDNS_SERVICE_PROTO,
         PRINT_PORT,
-        (mdns_txt_item_t *)hpgl_txt_data,
+        hpgl_txt_data,
         sizeof(hpgl_txt_data) / sizeof(hpgl_txt_data[0])
     );
 
@@ -73,14 +67,14 @@ esp_err_t mdns_start(void)
         mdns_free();
         return err;
     }
-    // ESP_LOGI(TAG, "Додано HPGL службу порт TCP/%u", PRINT_PORT);
+    ESP_LOGI(TAG, "Огошено HPGL сервіс порт TCP/%u", PRINT_PORT);
 
     err = mdns_service_add(
         DEVICE_NAME,
         MDNS_GRBL_SERVICE_TYPE,
         MDNS_SERVICE_PROTO,
         GRBL_PORT,
-        (mdns_txt_item_t *)grbl_txt_data,
+        grbl_txt_data,
         sizeof(grbl_txt_data) / sizeof(grbl_txt_data[0])
     );
 
@@ -89,19 +83,20 @@ esp_err_t mdns_start(void)
         mdns_free();
         return err;
     }
-    // ESP_LOGI(TAG, "Додано GRBL  службу порт TCP/%u", GRBL_PORT);
+    ESP_LOGI(TAG, "Оголошено GRBL сервіс порт TCP/%u", GRBL_PORT);
 
     s_mdns_started = true;
 
-    ESP_LOGI(TAG, "Run %s.local, "DEVICE_NAME" (HPGL)TCP/%u, (GRBL)TCP/%u",
+    ESP_LOGI(TAG, "Оголошено %s.local, (HPGL)TCP/%u, (GRBL)TCP/%u ",
              MDNS_HOSTNAME, PRINT_PORT, GRBL_PORT);
 
     return ESP_OK;
 }
 #else  // MDNS_ENABLE = 0
+
 esp_err_t mdns_start(void)
 {
-    ESP_LOGE("mDNS","сервіс вимкнено");
+    ESP_LOGW(TAG,"вимкнено конфігурацією");
     return ESP_OK;
 }
 #endif /* mDNS service end */

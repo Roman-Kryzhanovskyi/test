@@ -1,2 +1,14 @@
 активація ідф в папці
 . /home/u/.espressif/v6.1.1/esp-idf/export.sh
+
+Послідовність реєстрації UPnP
+№	Ініціатор           Протокол	    Порт	    Короткий опис
+0	ESP32 / DHCP-сервер	DHCP	        UDP 67/68	ESP32 отримує IP-адресу в локальній мережі.
+1	ESP32	            SSDP NOTIFY	    UDP 1900	Надсилає ssdp:alive, повідомляючи про появу пристрою.
+2	Windows	            SSDP M-SEARCH	UDP 1900	Windows шукає UPnP-пристрої через multicast 239.255.255.250.
+3	ESP32	            SSDP HTTPU	    UDP 1900	Відповідає Windows повідомленням 200 OK з адресою XML-опису пристрою (LOCATION).
+4	Windows	            HTTP GET	    TCP 80	    Завантажує /upnp/device.xml.
+5	ESP32	            HTTP 200 OK	    TCP 80	    Передає XML з назвою, виробником, моделлю, UUID та типом пристрою.
+6	Windows	            SSDP M-SEARCH	UDP 1900	Може додатково шукати конкретні UPnP-сервіси пристрою.
+7	ESP32	            SSDP HTTPU	    UDP 1900	Відповідає інформацією про знайдені сервіси, якщо вони реалізовані.
+8	Windows	            HTTP GET	    TCP 80	    За потреби завантажує XML-описи сервісів, на які посилається основний XML.
