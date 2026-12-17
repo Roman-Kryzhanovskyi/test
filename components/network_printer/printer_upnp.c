@@ -16,10 +16,10 @@
 #include "esp_netif.h"
 #include "wifi_manager.h"
 
+static const char *TAG = "UPNP";
 /* ============ UPnP / SSDP Discovery =========================== */
 #if UPNP_ENABLE
 
-static const char *TAG = "UPNP";
 static char s_rx_buffer[RX_BUFFER_SIZE];
 static volatile bool s_started = false;
 static volatile bool s_stop_requested = false;
@@ -490,45 +490,6 @@ static void upnp_ssdp_task(void *argument)
 }
 
 /* ---------------------------------------------------------------
- * UPnP start
- * ------------------------------------------------------------- */
-
-esp_err_t upnp_start(void)
-{
-    if (s_started) {
-        return ESP_OK;
-    }
-
-    s_stop_requested = false;
-    s_started = true;
-
-    const BaseType_t result = xTaskCreate(
-        upnp_ssdp_task,
-        "wsd_upnp_ssdp",
-        UPNP_TASK_STACK_SIZE,
-        NULL,
-        (UBaseType_t)UPNP_TASK_PRIORITY,
-        &s_task_handle
-    );
-
-    if (result != pdPASS) {
-        s_started = false;
-        ESP_LOGE(TAG, "Не вдалося створити UPnP/SSDP task");
-        return ESP_ERR_NO_MEM;
-    }
-
-    return ESP_OK;
-}
-
-esp_err_t upnp_stop(void)
-{
-    if (!s_started) return ESP_OK;
-    s_stop_requested = true;
-    /* recvfrom має тайм-аут 10 секунд; task сам надішле byebye і закриє socket. */
-    return ESP_OK;
-}
-
-/* ---------------------------------------------------------------
  * UPnP device description
  * ------------------------------------------------------------- */
 
@@ -539,10 +500,13 @@ static const char upnp_device_xml_template[] =
     "<device><deviceType>" UPNP_DEVICE_TYPE "</deviceType>"
     "<friendlyName>" DEVICE_NAME "</friendlyName>"
     "<manufacturer>" MANUFACTURER "</manufacturer>"
+    "<manufacturerURL>http://plotter.local/manufacturer</manufacturerURL>"
     "<modelName>" MODEL_NAME "</modelName>"
     "<modelNumber>" MODEL_NUMBER "</modelNumber>"
     "<serialNumber>" SERIAL_NUMBER "</serialNumber>"
+    "<modelURL>http://plotter.local/model</modelURL>"
     "<UDN>" UPNP_UUID "</UDN>"
+    "<presentationURL>http://plotter.local/</presentationURL>"
     "<serviceList><service>"
     "<serviceType>" UPNP_PRINT_SERVICE_TYPE "</serviceType>"
     "<serviceId>urn:upnp-org:serviceId:1</serviceId>"
@@ -689,34 +653,70 @@ static const httpd_uri_t upnp_device_xml = { .uri=UPNP_DEVICE_XML_PATH, .method=
 static const httpd_uri_t upnp_scpd_uri = { .uri="/upnp/PrintBasic.xml", .method=HTTP_GET, .handler=upnp_get_scpd };
 static const httpd_uri_t upnp_control_uri = { .uri="/upnp/control/PrintBasic", .method=HTTP_POST, .handler=upnp_soap_control };
 static const httpd_uri_t upnp_datasink_uri = { .uri="/upnp/datasink", .method=HTTP_POST, .handler=upnp_datasink };
-static const httpd_uri_t upnp_event_uri = { .uri="/upnp/event/PrintBasic", .method=HTTP_ANY, .handler=upnp_event_stub };
+static const httpd_uri_t upnp_event_uri = { .uri="/upnp/event/PrintBasic", .method=HTTP_NOTIFY, .handler=upnp_event_stub };
 
-esp_err_t upnp_register_http_handlers(httpd_handle_t server)
+esp_err_t upnp_register_http_handlers(httpd_handle_t http_server)
 {
-    if (!server) return ESP_ERR_INVALID_ARG;
+    if (!http_server) return ESP_ERR_INVALID_ARG;
     const httpd_uri_t *uris[] = { &upnp_device_xml, &upnp_scpd_uri, &upnp_control_uri, &upnp_datasink_uri, &upnp_event_uri };
     for (size_t i=0; i<sizeof(uris)/sizeof(uris[0]); ++i) {
-        esp_err_t err = httpd_register_uri_handler(server, uris[i]);
+        esp_err_t err = httpd_register_uri_handler(http_server, uris[i]);
         if (err != ESP_OK) { ESP_LOGE(TAG,"UPnP URI registration failed: %s",esp_err_to_name(err)); return err; }
     }
     ESP_LOGI(TAG,"UPnP HTTP endpoints registered (GENA is a stub)");
     return ESP_OK;
 }
 
+/* ---------------------------------------------------------------
+ * UPnP start
+ * ------------------------------------------------------------- */
+
+esp_err_t upnp_start(httpd_handle_t http_server)
+{
+    if (s_started) {
+        return ESP_OK;
+    }
+
+    s_stop_requested = false;
+    s_started = true;
+
+    const BaseType_t result = xTaskCreate(
+        upnp_ssdp_task,
+        "wsd_upnp_ssdp",
+        UPNP_TASK_STACK_SIZE,
+        NULL,
+        (UBaseType_t)UPNP_TASK_PRIORITY,
+        &s_task_handle
+    );
+
+    if (result != pdPASS) {
+        s_started = false;
+        ESP_LOGE(TAG, "Не вдалося створити UPnP/SSDP task");
+        return ESP_ERR_NO_MEM;
+    }
+
+    esp_err_t err = upnp_register_http_handlers(http_server);
+    if(err!=ESP_OK)return err;
+    return ESP_OK;
+}
+
+esp_err_t upnp_stop(void)
+{
+    if (!s_started) return ESP_OK;
+    s_stop_requested = true;
+    /* recvfrom має тайм-аут 10 секунд; task сам надішле byebye і закриє socket. */
+    return ESP_OK;
+}
+
 #else /* UPNP_ENABLE = 0 */
 
-esp_err_t upnp_start(void)
+esp_err_t upnp_start(httpd_handle_t server)
 {
-    ESP_LOGE("UPNP", "сервіс вимкнено");
+    ESP_LOGW(TAG, "вимкнено конфігурацією");
     return ESP_OK;
 }
 
-esp_err_t upnp_stop(void) { return ESP_OK; }
+void upnp_stop(void) { }
 
-esp_err_t upnp_register_http_handlers(httpd_handle_t server)
-{
-    ESP_LOGE("UPNP", "сервіс вимкнено");
-    return ESP_OK;
-}
 
 #endif /* UPNP end */

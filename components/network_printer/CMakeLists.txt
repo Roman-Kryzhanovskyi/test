@@ -5,5 +5,5 @@ idf_component_register(
         "printer_upnp.c"
         "tcp_9100.c"
     INCLUDE_DIRS "."
-    REQUIRES mdns esp_http_server wifi_manager 
+    REQUIRES mdns esp_http_server wifi_manager
 )

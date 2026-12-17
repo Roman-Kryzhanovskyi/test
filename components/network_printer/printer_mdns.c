@@ -21,7 +21,7 @@ esp_err_t mdns_start(void)
         ESP_LOGE(TAG, "mdns_init: %s", esp_err_to_name(err));
         return err;
     }
-    ESP_LOGI(TAG, "mDNS init OK");
+    // ESP_LOGI(TAG, "mDNS init OK");
 
     err = mdns_hostname_set(MDNS_HOSTNAME);
     if (err != ESP_OK) {
@@ -83,13 +83,24 @@ esp_err_t mdns_start(void)
     }
     ESP_LOGI(TAG, "Оголошено GRBL-сервіс на TCP/%u", GRBL_PORT);
 
-    s_mdns_started = true;
+    err = mdns_service_add("Plotter Web", "_http", "_tcp", 80, NULL, 0);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Web service: %s", esp_err_to_name(err));
+        mdns_free();
+        return err;
+    }
+    ESP_LOGI(TAG, "Оголошено Web сервіс на HTTP:%u", HTTP_PORT);
 
-    ESP_LOGI(TAG, "%s.local | HPGL TCP/%u | GRBL TCP/%u",
-             MDNS_HOSTNAME, PRINT_PORT, GRBL_PORT);
+
+    s_mdns_started = true;
 
     return ESP_OK;
 }
+
+void mdns_stop(void){
+    mdns_free();
+}
+
 #else  // MDNS_ENABLE = 0
 
 esp_err_t mdns_start(void)
@@ -97,4 +108,6 @@ esp_err_t mdns_start(void)
     ESP_LOGW(TAG,"вимкнено конфігурацією");
     return ESP_OK;
 }
+
+void mdns_stop(void){}
 #endif /* mDNS service end */

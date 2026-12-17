@@ -3,14 +3,14 @@
 /* Усі параметри, які зазвичай змінює користувач, згруповані за модулями.     */
 /* ========================================================================== */
 
-// --- SPIFFS --- 
+// --- SPIFFS ---
 #define SPIFFS_BASE_PATH                      "/spiffs"
 #define SPIFFS_PARTITION_LABEL                "storage"
 #define SPIFFS_MAX_FILES                      10
 #define SPIFFS_FORMAT_IF_MOUNT_FAILED         1
 
-// --- HTTP SERVER --- 
-#define HTTP_ENABLE                           1     // 1 - увімкнено, 0 - вимкнено 
+// --- HTTP SERVER ---
+#define HTTP_ENABLE                           1     // 1 - увімкнено, 0 - вимкнено
 #define HTTP_SERVER_PORT                      80
 #define HTTP_SERVER_MAX_URI_HANDLERS          16
 #define HTTP_SERVER_LRU_PURGE                 1
@@ -41,14 +41,14 @@
 #include "freertos/task.h"
 #include "nvs_flash.h"
 
-#include "printer_mdns.h"
+#include "printer.h"
 #include "net_sniffer.h"
 #include "tcp_9100.h"
 #include "wifi_manager.h"
 
 static const char *TAG = "HPGL_PLOTTER";
 
-static bool s_sta_ready;
+static bool s_sta_ready = false;
 // static bool s_webserver_ready;
 static bool s_services_started;
 static httpd_handle_t s_http_server;
@@ -204,8 +204,6 @@ static esp_err_t start_webserver(void)
         ESP_LOGE(TAG, "Не вдалося запустити HTTP-сервер: %s", esp_err_to_name(err));
         return err;
     }
-    // s_webserver_ready = true;
-    ESP_LOGI(TAG, "HTTP-сервер запущено на порту %u", (unsigned)HTTP_SERVER_PORT);
 
     const httpd_uri_t favicon_uri = {
         .uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get_handler,
@@ -218,9 +216,6 @@ static esp_err_t start_webserver(void)
     };
 
     err = httpd_register_uri_handler(s_http_server, &favicon_uri);
-    #if UPNP_ENABLE
-    if (err == ESP_OK) err = upnp_register_http_handlers(s_http_server);
-    #endif
     if (err == ESP_OK) err = httpd_register_uri_handler(s_http_server, &root_uri);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_http_server, &pens_uri);
     if (err == ESP_OK) err = wifi_manager_register_http_handlers(s_http_server);
@@ -240,20 +235,6 @@ static esp_err_t start_webserver(void)
 /* NETWORK SERVICES                                                          */
 /* ========================================================================== */
 
-static void start_network_services_if_ready(void)
-{
-    if (!s_sta_ready || s_services_started) return;
-    s_services_started = true;
-    esp_err_t err = ESP_OK;
-    err = start_webserver();
-    if (err != ESP_OK) ESP_LOGE(TAG, "WEB server start: %s", esp_err_to_name(err));
-    err = tcp_9100_start(&s_printer_tcp_config);
-    if (err != ESP_OK) ESP_LOGE(TAG, "TCP print start: %s", esp_err_to_name(err));
-    // err = wsd_printer_start();
-    if (err != ESP_OK) ESP_LOGE(TAG, "Помилка запуску WSD принтера: %s", esp_err_to_name(err));
-
-}
-
 static void app_wifi_event_callback(wifi_manager_event_t event, void *context)
 {
     (void)context;
@@ -264,11 +245,12 @@ static void app_wifi_event_callback(wifi_manager_event_t event, void *context)
         if (sniff_err != ESP_OK && sniff_err != ESP_ERR_INVALID_STATE) {
             ESP_LOGW(TAG, "Сніфер не запущено: %s", esp_err_to_name(sniff_err));
         }
-        start_network_services_if_ready();
+        // start_network_services_if_ready();
     } else if (event == WIFI_MANAGER_EVENT_STA_DISCONNECTED) {
         s_sta_ready = false;
         s_services_started = false;
         (void)net_sniffer_stop();
+        printer_stop();
         ESP_LOGI(TAG, "Wi-Fi STA втратила з'єднання; менеджер виконує перепідключення");
     }
 }
@@ -290,15 +272,17 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config, app_wifi_event_callback, NULL));
-    // ESP_ERROR_CHECK(start_webserver());
-    // s_webserver_ready = true;
 
-    if (wifi_manager_is_connected()) {
-        s_sta_ready = true;
-        const esp_err_t sniff_err = net_sniffer_start(&s_sniffer_config);
-        if (sniff_err != ESP_OK && sniff_err != ESP_ERR_INVALID_STATE) {
-            ESP_LOGW(TAG, "Сніфер не запущено: %s", esp_err_to_name(sniff_err));
+    while (!s_sta_ready) {
+        vTaskDelay(pdMS_TO_TICKS(2000));
         }
-        start_network_services_if_ready();
-    }
+    err = net_sniffer_start(&s_sniffer_config);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) ESP_LOGE(TAG, "Сніфер не запущено: %s", esp_err_to_name(err));
+    err = tcp_9100_start(&s_printer_tcp_config);
+    if (err != ESP_OK) ESP_LOGE(TAG, "TCP print start: %s", esp_err_to_name(err));
+    err = start_webserver();
+    if (err != ESP_OK) ESP_LOGE(TAG, "WEB server start: %s", esp_err_to_name(err));
+    err = printer_start(s_http_server);
+    if (err != ESP_OK) ESP_LOGE(TAG, "Помилка запуску WSD принтера: %s", esp_err_to_name(err));
+
 }

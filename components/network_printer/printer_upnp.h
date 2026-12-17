@@ -5,8 +5,9 @@
 #include "esp_http_server.h"
 #include "printer_config.h"
 
-esp_err_t upnp_start(void);
+#define UPNP_PORT 1900
+
+esp_err_t upnp_start(httpd_handle_t http_server);
 esp_err_t upnp_stop(void);
-esp_err_t upnp_register_http_handlers(httpd_handle_t server);
 
 #endif /* PRINTER_UPNP_H */
