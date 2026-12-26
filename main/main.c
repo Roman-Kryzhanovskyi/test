@@ -3,11 +3,11 @@
 /* Усі параметри, які зазвичай змінює користувач, згруповані за модулями.     */
 /* ========================================================================== */
 
-// --- SPIFFS ---
-#define SPIFFS_BASE_PATH                      "/spiffs"
-#define SPIFFS_PARTITION_LABEL                "storage"
-#define SPIFFS_MAX_FILES                      10
-#define SPIFFS_FORMAT_IF_MOUNT_FAILED         1
+// --- LittleFS ---
+#define LITTLEFS_BASE_PATH                    "/littlefs"
+#define LITTLEFS_PARTITION_LABEL              "storage"
+#define LITTLEFS_FORMAT_IF_MOUNT_FAILED       1
+#define LITTLEFS_GROW_ON_MOUNT                0
 
 // --- HTTP SERVER ---
 #define HTTP_ENABLE                           1     // 1 - увімкнено, 0 - вимкнено
@@ -36,7 +36,7 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_spiffs.h"
+#include "esp_littlefs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
@@ -78,7 +78,7 @@ static const net_sniffer_config_t s_sniffer_config = {
 };
 
 /* ========================================================================== */
-/* SPIFFS / HTTP                                                              */
+/* LittleFS / HTTP                                                            */
 /* ========================================================================== */
 
 static const char *guess_mime_type(const char *path)
@@ -95,11 +95,11 @@ static const char *guess_mime_type(const char *path)
     return "application/octet-stream";
 }
 
-static esp_err_t send_spiffs_file(httpd_req_t *req, const char *filepath)
+static esp_err_t send_littlefs_file(httpd_req_t *req, const char *filepath)
 {
     struct stat st;
     if (stat(filepath, &st) != 0) {
-        ESP_LOGW(TAG, "Файл не знайдено у SPIFFS: %s", filepath);
+        ESP_LOGW(TAG, "Файл не знайдено у LittleFS: %s", filepath);
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "File not found");
         return ESP_FAIL;
     }
@@ -156,33 +156,33 @@ static esp_err_t static_file_get_handler(httpd_req_t *req)
 
     char filepath[192] = {0};
     if (strcmp(uri_clean, "/") == 0) {
-        snprintf(filepath, sizeof(filepath), "%s/index.html", SPIFFS_BASE_PATH);
+        snprintf(filepath, sizeof(filepath), "%s/index.html", LITTLEFS_BASE_PATH);
     } else {
-        snprintf(filepath, sizeof(filepath), "%s%s", SPIFFS_BASE_PATH, uri_clean);
+        snprintf(filepath, sizeof(filepath), "%s%s", LITTLEFS_BASE_PATH, uri_clean);
     }
 
-    return send_spiffs_file(req, filepath);
+    return send_littlefs_file(req, filepath);
 }
 
-static esp_err_t init_spiffs(void)
+static esp_err_t init_littlefs(void)
 {
-    const esp_vfs_spiffs_conf_t config = {
-        .base_path = SPIFFS_BASE_PATH,
-        .partition_label = SPIFFS_PARTITION_LABEL,
-        .max_files = SPIFFS_MAX_FILES,
-        .format_if_mount_failed = (SPIFFS_FORMAT_IF_MOUNT_FAILED != 0),
+    const esp_vfs_littlefs_conf_t config = {
+        .base_path = LITTLEFS_BASE_PATH,
+        .partition_label = LITTLEFS_PARTITION_LABEL,
+        .format_if_mount_failed = (LITTLEFS_FORMAT_IF_MOUNT_FAILED != 0),
+        .grow_on_mount = (LITTLEFS_GROW_ON_MOUNT != 0),
     };
 
-    esp_err_t err = esp_vfs_spiffs_register(&config);
+    esp_err_t err = esp_vfs_littlefs_register(&config);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Помилка монтування SPIFFS (%s)", esp_err_to_name(err));
+        ESP_LOGE(TAG, "Помилка монтування LittleFS (%s)", esp_err_to_name(err));
         return err;
     }
 
     size_t total = 0;
     size_t used = 0;
-    if (esp_spiffs_info(SPIFFS_PARTITION_LABEL, &total, &used) == ESP_OK) {
-        ESP_LOGI(TAG, "SPIFFS змонтовано: використано %u з %u байт",
+    if (esp_littlefs_info(LITTLEFS_PARTITION_LABEL, &total, &used) == ESP_OK) {
+        ESP_LOGI(TAG, "LittleFS змонтовано: використано %u з %u байт",
                  (unsigned)used, (unsigned)total);
     }
     return ESP_OK;
@@ -268,7 +268,7 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    ESP_ERROR_CHECK(init_spiffs());
+    ESP_ERROR_CHECK(init_littlefs());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config, app_wifi_event_callback, NULL));

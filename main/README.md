@@ -52,7 +52,7 @@ WSD metadata endpoint:
 
 ## Інтеграція
 
-Замінити вміст наявного каталогу `main` цими файлами. Кореневий ESP-IDF проєкт і каталог `web` залишити на місці: `CMakeLists.txt` компонента формує SPIFFS image з `../web`. `backup/main_old.c` не додавати до `SRCS`.
+Замінити вміст наявного каталогу `main` цими файлами. Кореневий ESP-IDF проєкт і каталог `web` залишити на місці: `CMakeLists.txt` компонента формує LittleFS image з `../web`. `backup/main_old.c` не додавати до `SRCS`.
 
 ## Перевірка цієї редакції
 

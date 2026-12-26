@@ -716,7 +716,7 @@ esp_err_t upnp_start(httpd_handle_t server)
     return ESP_OK;
 }
 
-void upnp_stop(void) { }
+esp_err_t upnp_stop(void) { return ESP_OK; }
 
 
 #endif /* UPNP end */

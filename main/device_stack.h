@@ -1,4 +1,5 @@
-#pragma once
+#ifndef DEVICE_STACK_H
+#define DEVICE_STACK_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -72,3 +73,5 @@ void device_stack_notify_ip_changed(const char *new_ip);
 const dev_identity_t *device_stack_get_identity(void);
 void device_stack_stop(void);
 void start_snmp_161_responder(void);
+
+#endif /* DEVICE_STACK_H */

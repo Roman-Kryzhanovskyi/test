@@ -5,14 +5,16 @@
 /* ============================================================ */
 /* SERVICE ENABLE */
 #define MDNS_ENABLE 1
-#define UPNP_ENABLE 1
+#define UPNP_ENABLE 0
 #define WSD_ENABLE 0
 
 /* ============================================================ */
 /* COMMON DEVICE SETTINGS */
 #define DEVICE_NAME "HPGL Plotter / GRBL Bridge" // "HP 7475A Network Plotter"
-#define MANUFACTURER "Custom-built"  // "Home made"
-#define MODEL_NAME "GRBL/HPGL Plotter"           // "HP 7475A"
+// #define MANUFACTURER "Custom-built"  // "Home made"
+// #define MODEL_NAME "GRBL/HPGL Plotter"           // "HP 7475A"
+#define MANUFACTURER "HP"  // "Generic"
+#define MODEL_NAME "HP 7475A"           // "Raw Queue"
 #define MODEL_NUMBER "GRBL/HPGL-v01"
 #define SERIAL_NUMBER "ESP32-000001"
 #define FIRMWARE_VERSION "1.0.0"
@@ -43,6 +45,7 @@
 /* UPnP / SSDP SETTINGS */
 #define UPNP_UUID "uuid:7475a000-0000-4000-8000-000000007476"
 #define UPNP_DEVICE_TYPE "urn:schemas-upnp-org:device:Printer:1"
+// #define UPNP_DEVICE_TYPE "urn:schemas-upnp-org:device:Basic:1"
 #define UPNP_PRINT_SERVICE_TYPE "urn:schemas-upnp-org:service:PrintBasic:1"
 // <device>
 //     <deviceType>urn:schemas-upnp-org:device:Printer:1</deviceType>

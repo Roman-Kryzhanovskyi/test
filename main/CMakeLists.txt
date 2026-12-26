@@ -11,7 +11,7 @@ idf_component_register(
         esp_http_server
         mdns
         lwip
-        spiffs
+        joltwallet__littlefs
 )
 
-spiffs_create_partition_image(storage ../web FLASH_IN_PROJECT)
+littlefs_create_partition_image(storage ../web FLASH_IN_PROJECT)
