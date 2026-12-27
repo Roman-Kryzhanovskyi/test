@@ -7,10 +7,14 @@ static uint32_t s_task_priority;
 static uint32_t s_rx_buffer_size;
 static char *s_rx_buffer;
 static bool s_task_started;
+static TaskHandle_t s_task_handle;
+static int s_listen_socket = -1;
+static bool s_stop_requested;
 
 static void tcp_print_server_task(void *argument)
 {
     (void)argument;
+    s_task_handle = xTaskGetCurrentTaskHandle();
 
     struct sockaddr_in dest_addr = {
         .sin_addr.s_addr = htonl(INADDR_ANY),
@@ -23,20 +27,30 @@ static void tcp_print_server_task(void *argument)
         ESP_LOGE(TAG, "Не вдалося створити сокет порту %u (errno=%d)",
                  (unsigned)s_print_port, errno);
         s_task_started = false;
+        s_task_handle = NULL;
         free(s_rx_buffer);
         s_rx_buffer = NULL;
         vTaskDelete(NULL);
         return;
     }
+    s_listen_socket = listen_sock;
 
     int reuse = 1;
     (void)setsockopt(listen_sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+
+    struct timeval accept_timeout = {
+        .tv_sec = 1,
+        .tv_usec = 0,
+    };
+    (void)setsockopt(listen_sock, SOL_SOCKET, SO_RCVTIMEO,
+                     &accept_timeout, sizeof(accept_timeout));
 
     if (bind(listen_sock, (struct sockaddr *)&dest_addr, sizeof(dest_addr)) < 0) {
         ESP_LOGE(TAG, "Помилка bind порту %u (errno=%d)",
                  (unsigned)s_print_port, errno);
         close(listen_sock);
         s_task_started = false;
+        s_task_handle = NULL;
         free(s_rx_buffer);
         s_rx_buffer = NULL;
         vTaskDelete(NULL);
@@ -48,6 +62,7 @@ static void tcp_print_server_task(void *argument)
                  (unsigned)s_print_port, errno);
         close(listen_sock);
         s_task_started = false;
+        s_task_handle = NULL;
         free(s_rx_buffer);
         s_rx_buffer = NULL;
         vTaskDelete(NULL);
@@ -58,16 +73,40 @@ static void tcp_print_server_task(void *argument)
              (unsigned)s_print_port);
 
     for (;;) {
+        if (s_stop_requested) {
+            close(listen_sock);
+            s_listen_socket = -1;
+            s_task_started = false;
+            s_task_handle = NULL;
+            s_stop_requested = false;
+            if (s_rx_buffer) {
+                free(s_rx_buffer);
+                s_rx_buffer = NULL;
+            }
+            ESP_LOGI(TAG, "TCP/%u: сервер зупинено", (unsigned)s_print_port);
+            vTaskDelete(NULL);
+            return;
+        }
+
         struct sockaddr_storage source_addr;
         socklen_t addr_len = sizeof(source_addr);
         int sock = accept(listen_sock, (struct sockaddr *)&source_addr, &addr_len);
         if (sock < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                continue;
+            }
             ESP_LOGW(TAG, "TCP/%u: accept помилка (errno=%d)",
                      (unsigned)s_print_port, errno);
             continue;
         }
 
         ESP_LOGI(TAG, "Прийнято вхідне з'єднання друку");
+        struct timeval recv_timeout = {
+            .tv_sec = 1,
+            .tv_usec = 0,
+        };
+        (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
+                         &recv_timeout, sizeof(recv_timeout));
         int len;
         while ((len = recv(sock, s_rx_buffer, s_rx_buffer_size - 1U, 0)) > 0) {
             s_rx_buffer[len] = '\0';
@@ -86,6 +125,7 @@ static void tcp_print_server_task(void *argument)
 esp_err_t tcp_9100_start(const printer_tcp_config_t *config)
 {
     if (s_task_started) return ESP_OK;
+    if (s_stop_requested) return ESP_ERR_INVALID_STATE;
 
     s_print_port = PRINT_PORT;
     s_task_stack_size = PRINTER_TCP_TASK_STACK_SIZE;
@@ -106,11 +146,12 @@ esp_err_t tcp_9100_start(const printer_tcp_config_t *config)
     s_rx_buffer = malloc(s_rx_buffer_size);
     if (!s_rx_buffer) return ESP_ERR_NO_MEM;
 
+    s_stop_requested = false;
     s_task_started = true;
     const BaseType_t result = xTaskCreate(tcp_print_server_task,
                                           "tcp_print_server",
                                           s_task_stack_size, NULL,
-                                          (UBaseType_t)s_task_priority, NULL);
+                                          (UBaseType_t)s_task_priority, &s_task_handle);
     if (result != pdPASS) {
         s_task_started = false;
         free(s_rx_buffer);
@@ -120,4 +161,19 @@ esp_err_t tcp_9100_start(const printer_tcp_config_t *config)
     }
 
     return ESP_OK;
+}
+
+void tcp_9100_stop(void)
+{
+    if (!s_task_started) {
+        s_stop_requested = false;
+        return;
+    }
+
+    s_stop_requested = true;
+}
+
+bool tcp_9100_is_stopped(void)
+{
+    return !s_task_started && !s_stop_requested;
 }

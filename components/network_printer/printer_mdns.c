@@ -98,7 +98,10 @@ esp_err_t mdns_start(void)
 }
 
 void mdns_stop(void){
-    mdns_free();
+    if (s_mdns_started) {
+        mdns_free();
+    }
+    s_mdns_started = false;
 }
 
 #else  // MDNS_ENABLE = 0

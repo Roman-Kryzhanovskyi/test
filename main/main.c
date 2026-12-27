@@ -15,13 +15,6 @@
 #define HTTP_SERVER_MAX_URI_HANDLERS          16
 #define HTTP_SERVER_LRU_PURGE                 1
 
-// --- NET_SNIFFER --- //
-#define NET_SNIFFER_LOG_UDP                   1
-#define NET_SNIFFER_LOG_TCP                   1
-#define NET_SNIFFER_UDP_IGNORE_PORT_1         53
-#define NET_SNIFFER_UDP_IGNORE_PORT_2         5353
-#define NET_SNIFFER_TCP_DETAIL_PORT           80
-
 /* ========================================================================== */
 /* INCLUDES                                                                   */
 /* ========================================================================== */
@@ -39,10 +32,10 @@
 #include "esp_littlefs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "nvs_flash.h"
 
 #include "printer.h"
-#include "net_sniffer.h"
 #include "tcp_9100.h"
 #include "wifi_manager.h"
 
@@ -52,6 +45,12 @@ static bool s_sta_ready = false;
 // static bool s_webserver_ready;
 static bool s_services_started;
 static httpd_handle_t s_http_server;
+static QueueHandle_t s_network_lifecycle_queue;
+
+typedef enum {
+    NETWORK_LIFECYCLE_START,
+    NETWORK_LIFECYCLE_STOP,
+} network_lifecycle_action_t;
 
 static const wifi_manager_config_t s_wifi_config = {
     .ap_ssid = WIFI_MANAGER_AP_SSID,
@@ -68,14 +67,6 @@ static const printer_tcp_config_t s_printer_tcp_config = {
     .task_priority = PRINTER_TCP_TASK_PRIORITY,
     .rx_buffer_size = PRINTER_TCP_RX_BUFFER_SIZE,
 };
-
-// static const net_sniffer_config_t s_sniffer_config = {
-//     .log_udp = (NET_SNIFFER_LOG_UDP != 0),
-//     .log_tcp = (NET_SNIFFER_LOG_TCP != 0),
-//     .udp_ignore_port_1 = NET_SNIFFER_UDP_IGNORE_PORT_1,
-//     .udp_ignore_port_2 = NET_SNIFFER_UDP_IGNORE_PORT_2,
-//     .tcp_detail_port = NET_SNIFFER_TCP_DETAIL_PORT,
-// };
 
 /* ========================================================================== */
 /* LittleFS / HTTP                                                            */
@@ -205,23 +196,24 @@ static esp_err_t start_webserver(void)
         return err;
     }
 
-    const httpd_uri_t favicon_uri = {
-        .uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get_handler,
-    };
-    const httpd_uri_t root_uri = {
-        .uri = "/", .method = HTTP_GET, .handler = static_file_get_handler,
-    };
-    const httpd_uri_t pens_uri = {
-        .uri = "/pens.html", .method = HTTP_GET, .handler = static_file_get_handler,
-    };
-    const httpd_uri_t network_uri = {
-        .uri = "/network.html", .method = HTTP_GET, .handler = static_file_get_handler,
+    const httpd_uri_t web_routes[] = {
+        { .uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get_handler },
+        { .uri = "/", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/index.html", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/network.html", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/pens.html", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/css/style.css", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/js/app.js", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/images/icon.ico", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/js/index.js", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/js/network.js", .method = HTTP_GET, .handler = static_file_get_handler },
     };
 
-    err = httpd_register_uri_handler(s_http_server, &favicon_uri);
-    if (err == ESP_OK) err = httpd_register_uri_handler(s_http_server, &root_uri);
-    if (err == ESP_OK) err = httpd_register_uri_handler(s_http_server, &pens_uri);
-    if (err == ESP_OK) err = httpd_register_uri_handler(s_http_server, &network_uri);
+    for (size_t i = 0; i < sizeof(web_routes) / sizeof(web_routes[0]); ++i) {
+        err = httpd_register_uri_handler(s_http_server, &web_routes[i]);
+        if (err != ESP_OK) break;
+    }
+
     if (err == ESP_OK) err = wifi_manager_register_http_handlers(s_http_server);
 
     if (err != ESP_OK) {
@@ -239,25 +231,112 @@ static esp_err_t start_webserver(void)
 /* NETWORK SERVICES                                                          */
 /* ========================================================================== */
 
+static esp_err_t start_network_services(void)
+{
+    if (s_services_started) {
+        return ESP_OK;
+    }
+
+    if (!tcp_9100_is_stopped()) {
+        ESP_LOGW(TAG, "Старий TCP-сервер ще зупиняється");
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_err_t err = tcp_9100_start(&s_printer_tcp_config);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "TCP print start: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    if (!s_http_server) {
+        err = start_webserver();
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "WEB server start: %s", esp_err_to_name(err));
+            return err;
+        }
+    }
+
+    err = printer_start(s_http_server);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Помилка запуску мережевих сервісів принтера: %s",
+                 esp_err_to_name(err));
+        httpd_stop(s_http_server);
+        s_http_server = NULL;
+        return err;
+    }
+
+    s_services_started = true;
+    ESP_LOGI(TAG, "Мережеві сервіси запущено");
+    return ESP_OK;
+}
+
+static void stop_network_services(bool stop_http)
+{
+    if (stop_http && s_http_server) {
+        httpd_stop(s_http_server);
+        s_http_server = NULL;
+    }
+
+    tcp_9100_stop();
+    for (int attempt = 0; attempt < 50 && !tcp_9100_is_stopped(); ++attempt) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+
+    printer_stop();
+
+    if (s_services_started) {
+        ESP_LOGI(TAG, "Мережеві сервіси зупинено");
+    }
+    s_services_started = false;
+}
+
 static void app_wifi_event_callback(wifi_manager_event_t event, void *context)
 {
     (void)context;
 
+    network_lifecycle_action_t action;
+    bool send_action = true;
+
     if (event == WIFI_MANAGER_EVENT_STA_CONNECTED) {
         s_sta_ready = true;
-        // const esp_err_t sniff_err = ESP_OK;
-        // const esp_err_t sniff_err = net_sniffer_start(&s_sniffer_config);
-        // if (sniff_err != ESP_OK && sniff_err != ESP_ERR_INVALID_STATE) {
-        //     ESP_LOGW(TAG, "Сніфер не запущено: %s", esp_err_to_name(sniff_err));
-        // }
-        // start_network_services_if_ready();
+        action = NETWORK_LIFECYCLE_START;
+    } else if (event == WIFI_MANAGER_EVENT_AP_STARTED) {
+        action = NETWORK_LIFECYCLE_START;
     } else if (event == WIFI_MANAGER_EVENT_STA_DISCONNECTED) {
         s_sta_ready = false;
-        s_services_started = false;
-        (void)net_sniffer_stop();
-        printer_stop();
         ESP_LOGI(TAG, "Wi-Fi STA втратила з'єднання; менеджер виконує перепідключення");
+        action = NETWORK_LIFECYCLE_STOP;
+    } else if (event == WIFI_MANAGER_EVENT_AP_STOPPED) {
+        if (!wifi_manager_is_connected()) {
+            action = NETWORK_LIFECYCLE_STOP;
+        } else {
+            send_action = false;
+        }
+    } else {
+        send_action = false;
     }
+
+    if (send_action && s_network_lifecycle_queue) {
+        (void)xQueueSend(s_network_lifecycle_queue, &action, 0);
+    }
+}
+
+static void network_lifecycle_task(void *argument)
+{
+    (void)argument;
+
+    network_lifecycle_action_t action;
+    while (xQueueReceive(s_network_lifecycle_queue, &action, portMAX_DELAY) == pdTRUE) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+
+        if (action == NETWORK_LIFECYCLE_START) {
+            (void)start_network_services();
+        } else {
+            stop_network_services(!wifi_manager_is_ap_active());
+        }
+    }
+
+    vTaskDelete(NULL);
 }
 
 /* ========================================================================== */
@@ -276,18 +355,15 @@ void app_main(void)
     ESP_ERROR_CHECK(init_littlefs());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+    s_network_lifecycle_queue = xQueueCreate(8, sizeof(network_lifecycle_action_t));
+    ESP_ERROR_CHECK(s_network_lifecycle_queue ? ESP_OK : ESP_FAIL);
+    ESP_ERROR_CHECK(xTaskCreate(network_lifecycle_task,
+                                "network_lifecycle",
+                                4096,
+                                NULL,
+                                4,
+                                NULL) == pdPASS ? ESP_OK : ESP_FAIL);
+
     ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config, app_wifi_event_callback, NULL));
-
-    while (!s_sta_ready) {
-        vTaskDelay(pdMS_TO_TICKS(2000));
-        }
-    // err = net_sniffer_start(&s_sniffer_config);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) ESP_LOGE(TAG, "Сніфер не запущено: %s", esp_err_to_name(err));
-    err = tcp_9100_start(&s_printer_tcp_config);
-    if (err != ESP_OK) ESP_LOGE(TAG, "TCP print start: %s", esp_err_to_name(err));
-    err = start_webserver();
-    if (err != ESP_OK) ESP_LOGE(TAG, "WEB server start: %s", esp_err_to_name(err));
-    err = printer_start(s_http_server);
-    if (err != ESP_OK) ESP_LOGE(TAG, "Помилка запуску WSD принтера: %s", esp_err_to_name(err));
-
 }

@@ -38,6 +38,8 @@ typedef struct {
 } printer_tcp_config_t;
 
 esp_err_t tcp_9100_start(const printer_tcp_config_t *config);
+void tcp_9100_stop(void);
+bool tcp_9100_is_stopped(void);
 
 #ifdef __cplusplus
 }

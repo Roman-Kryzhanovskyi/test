@@ -597,6 +597,18 @@ static void wifi_event_handler(void *argument,
 {
     (void)argument;
 
+    if (event_base == WIFI_EVENT &&
+        event_id == WIFI_EVENT_AP_START) {
+        notify_event(WIFI_MANAGER_EVENT_AP_STARTED);
+        return;
+    }
+
+    if (event_base == WIFI_EVENT &&
+        event_id == WIFI_EVENT_AP_STOP) {
+        notify_event(WIFI_MANAGER_EVENT_AP_STOPPED);
+        return;
+    }
+
     /* STA запущено */
     if (event_base == WIFI_EVENT &&
         event_id == WIFI_EVENT_STA_START) {
@@ -703,7 +715,7 @@ static void wifi_event_handler(void *argument,
          * Під час звичайного запуску пристрій уже працює
          * в режимі STA, тому додаткове перемикання не потрібне.
          */
-        if (!s_keep_ap_after_connect && wifi_is_ap_mode_active()) {
+        if (wifi_is_ap_mode_active()) {
             esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
 
             if (err == ESP_OK) {
@@ -1032,13 +1044,6 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
 
     err = esp_wifi_scan_start(&scan_config, true);
 
-    if (restore_ap_only) {
-        esp_wifi_set_mode(WIFI_MODE_AP);
-
-        s_manual_disconnect = previous_manual_disconnect;
-        restore_ap_only = false;
-    }
-
     if (err != ESP_OK) {
         goto fail;
     }
@@ -1109,6 +1114,16 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
 
     json[used++] = ']';
     json[used] = '\0';
+
+    if (restore_ap_only) {
+        err = esp_wifi_set_mode(WIFI_MODE_AP);
+        s_manual_disconnect = previous_manual_disconnect;
+        restore_ap_only = false;
+
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Не вдалося повернути Wi-Fi в режим AP");
+        }
+    }
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");

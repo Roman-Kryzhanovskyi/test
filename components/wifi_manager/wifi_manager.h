@@ -41,7 +41,9 @@ extern "C" {
 
 typedef enum {
     WIFI_MANAGER_EVENT_STA_CONNECTED = 0,
-    WIFI_MANAGER_EVENT_STA_DISCONNECTED
+    WIFI_MANAGER_EVENT_STA_DISCONNECTED,
+    WIFI_MANAGER_EVENT_AP_STARTED,
+    WIFI_MANAGER_EVENT_AP_STOPPED
 } wifi_manager_event_t;
 
 typedef void (*wifi_manager_event_cb_t)(wifi_manager_event_t event, void *context);
