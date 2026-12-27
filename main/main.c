@@ -12,7 +12,7 @@
 // --- HTTP SERVER ---
 #define HTTP_ENABLE                           1     // 1 - увімкнено, 0 - вимкнено
 #define HTTP_SERVER_PORT                      80
-#define HTTP_SERVER_MAX_URI_HANDLERS          16
+#define HTTP_SERVER_MAX_URI_HANDLERS          24
 #define HTTP_SERVER_LRU_PURGE                 1
 
 /* ========================================================================== */
@@ -103,6 +103,7 @@ static esp_err_t send_littlefs_file(httpd_req_t *req, const char *filepath)
     }
 
     httpd_resp_set_type(req, guess_mime_type(filepath));
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     char chunk[512];
     size_t read_bytes;
     esp_err_t err = ESP_OK;
@@ -202,6 +203,10 @@ static esp_err_t start_webserver(void)
         { .uri = "/index.html", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/network.html", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/pens.html", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/grbl.html", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/macros.html", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/files.html", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/console.html", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/css/style.css", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/app.js", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/images/icon.ico", .method = HTTP_GET, .handler = static_file_get_handler },
