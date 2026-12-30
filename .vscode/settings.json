@@ -1,18 +1,6 @@
 {
-    "idf.customExtraVars": {
-        "IDF_TARGET": "esp32",
-        "IDF_PATH": "/home/u/.espressif/v4.4.8/esp-idf",
-        "IDF_TOOLS_PATH": "/home/u/.espressif",
-        "IDF_PYTHON_ENV_PATH": "/home/u/.espressif/python_env/idf4.4_py3.10_env"
-    },
     "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
-    "clangd.path": "/home/u/.espressif/tools/esp-clangd/esp-21.1.3_20260408/esp-clangd/bin/clangd",
-    "clangd.arguments": [
-      "--background-index",
-      "--query-driver=**",
-      "--compile-commands-dir=/home/u/.test/ESP32/test/test/build"
-    ],
-    "idf.currentSetup": "/home/u/.espressif/v4.4.8/esp-idf",
     "idf.flashType": "UART",
+    "idf.currentSetup": "/home/romik/esp/esp-idf-v4.4.8",
     "idf.port": "/dev/ttyUSB0"
 }

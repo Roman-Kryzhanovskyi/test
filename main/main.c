@@ -30,6 +30,11 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_littlefs.h"
+
+#include "esp_log.h"
+#include "esp_heap_caps.h"
+#include "esp32/spiram.h"
+
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -37,6 +42,7 @@
 
 #include "printer.h"
 #include "tcp_9100.h"
+#include "tcp_9101.h"
 #include "wifi_manager.h"
 
 static const char *TAG = "HPGL_PLOTTER";
@@ -249,7 +255,7 @@ static esp_err_t start_network_services(void)
 
     esp_err_t err = tcp_9100_start(&s_printer_tcp_config);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "TCP print start: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "TCP 9100 start: %s", esp_err_to_name(err));
         return err;
     }
 
@@ -269,6 +275,10 @@ static esp_err_t start_network_services(void)
         s_http_server = NULL;
         return err;
     }
+
+    grbl_uart_set_speed(115200);
+    xTaskCreate(uart_rx_task, "uart_rx_task", 3072, NULL, 6, NULL);
+    xTaskCreate(tcp_9101_server_task, "tcp_9101_task", 4096, NULL, 5, NULL);
 
     s_services_started = true;
     ESP_LOGI(TAG, "Мережеві сервіси запущено");
@@ -344,6 +354,32 @@ static void network_lifecycle_task(void *argument)
     vTaskDelete(NULL);
 }
 
+void print_memory_stats(void) {
+    static const char *TAG = "MEM_CHECK";
+    // Перевірка ініціалізації зовнішньої PSRAM (синтаксис ESP-IDF v4.4)
+    if (!esp_spiram_is_initialized()) {
+        ESP_LOGE(TAG, "PSRAM НЕ ініціалізована!");
+    } else {
+        ESP_LOGI(TAG, "PSRAM розмір (фізично): %u байт", (unsigned int)esp_spiram_get_size());
+    }
+
+    // Вільна внутрішня швидка SRAM
+    size_t free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    size_t largest_internal = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+
+    // Вільна зовнішня PSRAM
+    size_t free_spiram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    size_t largest_spiram = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    ESP_LOGI(TAG, "=== СТАН ПАМ'ЯТІ ===");
+    ESP_LOGI(TAG, "Внутрішня SRAM: вільно %u КБ (макс. суцільний блок: %u КБ)",
+             (unsigned int)(free_internal / 1024),
+             (unsigned int)(largest_internal / 1024));
+    ESP_LOGI(TAG, "Зовнішня PSRAM: вільно %u КБ (макс. суцільний блок: %u КБ)",
+             (unsigned int)(free_spiram / 1024),
+             (unsigned int)(largest_spiram / 1024));
+}
+
 /* ========================================================================== */
 /* APP ENTRY                                                                  */
 /* ========================================================================== */
@@ -371,4 +407,6 @@ void app_main(void)
                                 NULL) == pdPASS ? ESP_OK : ESP_FAIL);
 
     ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config, app_wifi_event_callback, NULL));
+    while (!s_services_started){};
+    print_memory_stats();
 }

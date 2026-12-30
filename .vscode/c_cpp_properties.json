@@ -1,10 +1,8 @@
 {
     "configurations": [
         {
-            "name": "ESP-IDF 4.4.8",
-            "compilerPath": "/home/romik/.espressif/tools/xtensa-esp32-elf/esp-2021r2-patch5-8.4.0/xtensa-esp32-elf/bin/xtensa-esp32-elf-gcc",
+            "name": "ESP-IDF",
             "compileCommands": "${workspaceFolder}/build/compile_commands.json",
-            "intelliSenseMode": "gcc-x64",
             "includePath": [
                 "${workspaceFolder}/**"
             ],
