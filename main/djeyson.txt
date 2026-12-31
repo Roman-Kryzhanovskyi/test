@@ -1,0 +1,50 @@
+
+{
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "editor.detectIndentation": false,
+    "editor.formatOnSave": false,
+    "editor.minimap.enabled": false,
+    "editor.renderWhitespace": "selection",
+    "editor.rulers": [100],
+    "files.trimTrailingWhitespace": true,
+    "files.insertFinalNewline": true,
+    "files.encoding": "utf8",
+    "files.autoSave": "off",
+
+    "[c]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true
+    },
+    "[cpp]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true
+    },
+    "C_Cpp.default.cppStandard": "c++17",
+    "C_Cpp.default.cStandard": "c17",
+    "C_Cpp.default.compilerPath": "/home/romik/.espressif/tools/xtensa-esp32-elf/esp-2021r2-patch5-8.4.0/xtensa-esp32-elf/bin/xtensa-esp32-elf-gcc",
+    "C_Cpp.default.intelliSenseMode": "linux-gcc-x64",
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/compile_commands.json",
+
+    "idf.customExtraVars": {
+        "IDF_PATH": "/home/romik/esp/esp-idf-v4.4.8",
+        "IDF_TOOLS_PATH": "/home/romik/.espressif",
+        "IDF_PYTHON_ENV_PATH": "/home/romik/.espressif/python_env/idf4.4_py3.12_env"
+    },
+    "git.confirmSync": false,
+    "chat.tools.terminal.autoApprove": {
+        "test": true,
+        "printf": true,
+        "/^curl -fsSL \"https://raw\\.githubusercontent\\.com/joltwallet/esp_littlefs/\\$v/idf_component\\.yml\"$/": true,
+        "/^curl -fsSL 'https://raw\\.githubusercontent\\.com/joltwallet/esp_littlefs/v1\\.14\\.2/include/esp_littlefs\\.h'$/": true,
+        "build/littlefs_py_venv/bin/littlefs-python": true
+    },
+    "chat.tools.urls.autoApprove": {
+        "https://raw.githubusercontent.com": {
+            "approveRequest": true,
+            "approveResponse": false
+        }
+    }
+
+
+}

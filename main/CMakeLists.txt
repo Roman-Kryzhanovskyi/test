@@ -3,7 +3,7 @@ idf_component_register(
         "main.c"
     INCLUDE_DIRS "."
     REQUIRES
-        network_printer 
+        network_printer
         wifi_manager
         nvs_flash
         esp_wifi
@@ -12,6 +12,7 @@ idf_component_register(
         mdns
         lwip
         joltwallet__littlefs
+        driver
 )
 
 littlefs_create_partition_image(storage ../web FLASH_IN_PROJECT)
