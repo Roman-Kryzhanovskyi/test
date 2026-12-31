@@ -1,7 +1,10 @@
 idf_component_register(
     SRCS
-        "grbl.c"
         "uart1.c"
-    INCLUDE_DIRS "."
-    REQUIRES
+        "grbl.c"
+    INCLUDE_DIRS 
+        "."
+    PRIV_REQUIRES
+        esp_common
+        driver
 )

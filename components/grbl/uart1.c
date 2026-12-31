@@ -1,11 +1,11 @@
 /* uart1.c - UART1 driver for ESP32 */
 
-#include "uart1.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
-
 #include "esp_log.h"
+#include "uart1.h"
+
 
 /* ---------------------------------------------------------
  * Private variables
@@ -112,7 +112,7 @@ esp_err_t uart1_init(uint32_t baudrate)
 {
     if (s_initialized) {
         ESP_LOGE(TAG, "Порт UART1 вже ініціалізовано");
-        return ESP_ERR_REPEAD_INIT;
+        return ESP_ERR_INVALID_STATE;
     }
 
     if (baudrate == 0) {

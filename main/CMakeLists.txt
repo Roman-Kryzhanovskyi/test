@@ -4,6 +4,9 @@ idf_component_register(
     INCLUDE_DIRS "."
     REQUIRES
         network_printer
+        grbl
+        tcp_9100
+        tcp_9101
         wifi_manager
         nvs_flash
         esp_wifi

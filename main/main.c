@@ -44,6 +44,7 @@
 #include "tcp_9100.h"
 #include "tcp_9101.h"
 #include "wifi_manager.h"
+#include "grbl.h"
 
 static const char *TAG = "HPGL_PLOTTER";
 
@@ -269,16 +270,20 @@ static esp_err_t start_network_services(void)
 
     err = printer_start(s_http_server);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Помилка запуску мережевих сервісів принтера: %s",
-                 esp_err_to_name(err));
+        ESP_LOGE(TAG, "Помилка запуску мережевих сервісів принтера: %s",esp_err_to_name(err));
         httpd_stop(s_http_server);
         s_http_server = NULL;
         return err;
     }
 
-    grbl_uart_set_speed(115200);
-    xTaskCreate(uart_rx_task, "uart_rx_task", 3072, NULL, 6, NULL);
-    xTaskCreate(tcp_9101_server_task, "tcp_9101_task", 4096, NULL, 5, NULL);
+    err = grbl_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Помилка ініціалізації GRBL: %s", esp_err_to_name(err));
+        // printer_stop();
+        // httpd_stop(s_http_server);
+        // s_http_server = NULL;
+        return err;
+    }   
 
     s_services_started = true;
     ESP_LOGI(TAG, "Мережеві сервіси запущено");

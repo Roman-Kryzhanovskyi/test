@@ -3,7 +3,6 @@
 
 #include "esp_err.h"
 
-esp_err_t grbl_uart_set_speed(int baudrate);
 void uart_rx_task(void *arg);
 void tcp_9101_server_task(void *arg);
 
