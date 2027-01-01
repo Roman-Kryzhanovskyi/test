@@ -654,7 +654,7 @@ static esp_err_t grbl_web_heartbeat_handler(httpd_req_t *req)
     }
 
     httpd_resp_set_type(req, "application/json");
-    return httpd_resp_sendstr(req, "{\\"status\\":\\"ok\\"}");
+    return httpd_resp_sendstr(req, "{\"status\":\"ok\"}");
 }
 
 /* ---------------------------------------------------------
