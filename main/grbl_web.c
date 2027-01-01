@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 #include "grbl_web.h"
 #include "grbl.h"
@@ -151,6 +152,45 @@ static esp_err_t grbl_web_wait_response(cJSON *lines)
             return ESP_FAIL;
         }
     }
+}
+
+/* ---------------------------------------------------------
+ * HTTP: GRBL JavaScript resource
+ *
+ * GET /js/grbl.js
+ * --------------------------------------------------------- */
+
+static esp_err_t grbl_web_js_handler(httpd_req_t *req)
+{
+    FILE *file = fopen("/littlefs/js/grbl.js", "rb");
+
+    if (file == NULL) {
+        ESP_LOGE(TAG, "Cannot open /littlefs/js/grbl.js");
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "File not found");
+        return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "application/javascript; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+
+    char buffer[512];
+    size_t bytes;
+    esp_err_t err = ESP_OK;
+
+    while ((bytes = fread(buffer, 1, sizeof(buffer), file)) > 0) {
+        if (httpd_resp_send_chunk(req, buffer, bytes) != ESP_OK) {
+            err = ESP_FAIL;
+            break;
+        }
+    }
+
+    fclose(file);
+
+    if (err == ESP_OK) {
+        err = httpd_resp_send_chunk(req, NULL, 0);
+    }
+
+    return err;
 }
 
 /* ---------------------------------------------------------
@@ -624,6 +664,20 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
         server,
         &send_uri
     );
+
+httpd_uri_t js_uri = {
+    .uri = "/js/grbl.js",
+    .method = HTTP_GET,
+    .handler = grbl_web_js_handler,
+    .user_ctx = NULL
+    };
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "GRBL JS handler registration failed");
+        goto registration_error;
+    }
+
+    err = httpd_register_uri_handler(server, &js_uri);
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Send handler registration failed");
