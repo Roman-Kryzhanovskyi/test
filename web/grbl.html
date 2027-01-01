@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="uk">
 <head>
@@ -5,12 +6,119 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HPGL Plotter — GRBL</title>
   <link rel="stylesheet" href="/css/style.css">
+
+  <style>
+    .grbl-connection {
+      display: grid;
+      grid-template-columns: minmax(220px, 1fr) auto;
+      gap: 20px;
+      align-items: end;
+    }
+
+    .grbl-field label {
+      display: block;
+      font-size: 12px;
+      font-weight: bold;
+      margin-bottom: 6px;
+    }
+
+    .grbl-field input {
+      width: 100%;
+      max-width: 260px;
+      min-height: 40px;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: white;
+      color: var(--text);
+    }
+
+    .grbl-firmware {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 13px;
+      min-height: 65px;
+      font-family: monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .grbl-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 15px;
+    }
+
+    .grbl-table-wrap {
+      overflow-x: auto;
+    }
+
+    .grbl-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .grbl-table th,
+    .grbl-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+
+    .grbl-table th {
+      background: var(--surface);
+      font-weight: bold;
+      white-space: nowrap;
+    }
+
+    .grbl-table input {
+      width: 110px;
+      padding: 7px 8px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+    }
+
+    .grbl-table td:first-child {
+      font-weight: bold;
+      white-space: nowrap;
+    }
+
+    .grbl-save {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 18px;
+    }
+
+    .grbl-hint {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .grbl-connection {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
 </head>
+
 <body>
 <div class="app">
+
   <aside class="sidebar">
-    <div class="logo">PLOTTER<small>HPGL / GRBL Bridge</small></div>
+    <div class="logo">
+      PLOTTER
+      <small>HPGL / GRBL Bridge</small>
+    </div>
+
     <div class="menu-title">Основне меню</div>
+
     <nav class="menu">
       <a href="index.html">⌂ Головна</a>
       <a href="network.html"><span class="wifi-menu-icon" aria-hidden="true"></span> Мережа</a>
@@ -20,21 +128,144 @@
       <a href="console.html">⌨ Консоль</a>
     </nav>
   </aside>
+
   <main class="main">
+
     <header class="topbar">
       <div class="topbar-title">GRBL</div>
+
       <div class="top-status">
-        <span class="status"><span class="dot" style="background:#e6a23c"></span>Очікування</span>
+        <span class="status">
+          <span class="dot" id="grbl-status-dot"
+                style="background:#e6a23c"></span>
+          <span id="grbl-status-text">Не підключено</span>
+        </span>
       </div>
     </header>
+
     <section class="content">
-      <h2>Керування GRBL</h2>
-      <div class="grid">
-        <div class="card"><div class="card-title">Стан контролера</div></div>
-        <div class="card"><div class="card-title">Команди</div></div>
+
+      <h2>Налаштування контролера</h2>
+
+      <!-- Підключення та UART -->
+
+      <div class="card">
+        <div class="card-title">Підключення до GRBL</div>
+
+        <div class="grbl-connection">
+
+          <div class="grbl-field">
+            <label for="grbl-baudrate">Швидкість UART (baud)</label>
+            <input
+              type="number"
+              id="grbl-baudrate"
+              min="9600"
+              max="250000"
+              step="1"
+              value="115200">
+          </div>
+
+          <div class="buttons" style="margin-top:0">
+            <button type="button" id="btn-grbl-connect">
+              Підключити
+            </button>
+
+            <button type="button" class="secondary"
+                    id="btn-grbl-disconnect">
+              Відключити
+            </button>
+          </div>
+
+        </div>
+
+        <div class="grbl-hint">
+          Зміна швидкості застосовується під час підключення до контролера.
+        </div>
       </div>
+
+      <!-- Інформація про прошивку -->
+
+      <div class="card" style="margin-top:18px">
+        <div class="card-title">Інформація про прошивку</div>
+
+        <div class="grbl-firmware" id="grbl-firmware">
+          Немає даних. Підключіться до контролера та прочитайте інформацію.
+        </div>
+
+        <div class="buttons">
+          <button type="button" class="secondary"
+                  id="btn-grbl-read-firmware">
+            Прочитати інформацію ($I)
+          </button>
+        </div>
+      </div>
+
+      <!-- Параметри GRBL -->
+
+      <div class="card workspace" style="margin-top:18px">
+
+        <div class="card-title">Параметри контролера</div>
+
+        <div class="grbl-toolbar">
+
+          <button type="button" id="btn-grbl-read-controller">
+            Прочитати з контролера
+          </button>
+
+          <button type="button" class="secondary"
+                  id="btn-grbl-read-archive">
+            Прочитати з архіву
+          </button>
+
+          <button type="button" class="secondary"
+                  id="btn-grbl-defaults">
+            Дефолтні значення
+          </button>
+
+        </div>
+
+        <div class="grbl-table-wrap">
+          <table class="grbl-table">
+
+            <thead>
+              <tr>
+                <th>Параметр</th>
+                <th>Значення</th>
+                <th>За замовчуванням</th>
+                <th>Опис</th>
+              </tr>
+            </thead>
+
+            <tbody id="grbl-settings-body">
+              <tr>
+                <td colspan="4" style="text-align:center;color:#8491a3">
+                  Спочатку прочитайте параметри контролера
+                </td>
+              </tr>
+            </tbody>
+
+          </table>
+        </div>
+
+        <div class="grbl-hint">
+          Зміни в таблиці не застосовуються до контролера автоматично.
+          Для запису параметрів натисніть «Зберегти».
+        </div>
+
+        <div class="grbl-save">
+          <button type="button" id="btn-grbl-save">
+            Зберегти параметри в контролері
+          </button>
+        </div>
+
+      </div>
+
     </section>
   </main>
 </div>
+
+<script src="/js/app.js"></script>
+<script src="/js/grbl.js"></script>
+
 </body>
 </html>

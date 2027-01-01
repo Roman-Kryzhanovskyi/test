@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include <string.h>
+#include <stdlib.h>
 
 #include "grbl_web.h"
 #include "grbl.h"
@@ -338,6 +339,7 @@ static esp_err_t grbl_web_send_handler(httpd_req_t *req)
  * HTTP: Get events
  * --------------------------------------------------------- */
 
+
 static esp_err_t grbl_web_events_handler(httpd_req_t *req)
 {
     ESP_LOGD(TAG, "GET /api/grbl/events");
@@ -352,28 +354,34 @@ static esp_err_t grbl_web_events_handler(httpd_req_t *req)
         httpd_resp_set_status(req, "409 Conflict");
         httpd_resp_set_type(req, "application/json");
 
-        return httpd_resp_sendstr(
-            req,
-            "{\"status\":\"disconnected\"}"
-        );
+        return httpd_resp_sendstr(req, "{\"status\":\"disconnected\"}");
     }
 
     xSemaphoreGive(s_mutex);
 
-    grbl_web_event_t event;
-
-    char response[
+    const size_t response_size =
         GRBL_WEB_EVENT_QUEUE_SIZE *
-        (GRBL_WEB_LINE_SIZE + 8) + 32
-    ];
+        (GRBL_WEB_LINE_SIZE + 8) + 32;
 
-    char escaped[GRBL_WEB_LINE_SIZE * 2];
+    char *response = malloc(response_size);
+    char *escaped = malloc(GRBL_WEB_LINE_SIZE * 2);
 
+    if (response == NULL || escaped == NULL) {
+        free(response);
+        free(escaped);
+
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+
+        return httpd_resp_sendstr(req, "{\"status\":\"out_of_memory\"}");
+    }
+
+    grbl_web_event_t event;
     size_t offset = 0;
 
     offset += snprintf(
         response + offset,
-        sizeof(response) - offset,
+        response_size - offset,
         "{\"events\":["
     );
 
@@ -383,20 +391,20 @@ static esp_err_t grbl_web_events_handler(httpd_req_t *req)
 
         grbl_web_json_escape(
             escaped,
-            sizeof(escaped),
+            GRBL_WEB_LINE_SIZE * 2,
             event.line
         );
 
         int written = snprintf(
             response + offset,
-            sizeof(response) - offset,
+            response_size - offset,
             "%s\"%s\"",
             first ? "" : ",",
             escaped
         );
 
         if (written < 0 ||
-            (size_t)written >= sizeof(response) - offset) {
+            (size_t)written >= response_size - offset) {
             break;
         }
 
@@ -406,13 +414,18 @@ static esp_err_t grbl_web_events_handler(httpd_req_t *req)
 
     snprintf(
         response + offset,
-        sizeof(response) - offset,
+        response_size - offset,
         "]}"
     );
 
     httpd_resp_set_type(req, "application/json");
 
-    return httpd_resp_sendstr(req, response);
+    esp_err_t err = httpd_resp_sendstr(req, response);
+
+    free(escaped);
+    free(response);
+
+    return err;
 }
 
 /* ---------------------------------------------------------
