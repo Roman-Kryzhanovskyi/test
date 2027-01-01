@@ -1,101 +1,256 @@
-/* tcp_9101.c TCP 9101 Server */
+/* TCP 9101: transparent GRBL bridge or line/ACK sender. */
 
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <lwip/select.h>
+
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/semphr.h"
-#include "driver/uart.h"
+#include "freertos/queue.h"
 #include "esp_log.h"
 #include "tcp_9101.h"
 #include "grbl.h"
 
-#define TCP_PORT_9101      9101
-#define UART_BUF_SIZE      1024
+#define TCP_9101_PORT          9101
+#define TCP_9101_BUFFER_SIZE   512
+#define TCP_9101_LINE_SIZE     256
+#define TCP_9101_QUEUE_DEPTH   16
+#define TCP_9101_TASK_STACK    4096
+#define TCP_9101_TASK_PRIORITY 5
 
-static const char *TAG = "GRBL_BRIDGE";
+static const char *TAG = "TCP_9101";
+static bool s_started;
 
-// Стани арбітра
-typedef enum {
-    UART_OWNER_NONE = 0,
-    UART_OWNER_TCP_9101,
-    UART_OWNER_HPGL_9100, // Зарезервовано на майбутнє
-    UART_OWNER_WEB_UI     // Зарезервовано на майбутнє
-} uart_owner_t;
+typedef struct {
+    char line[TCP_9101_LINE_SIZE];
+} grbl_line_t;
 
-static volatile uart_owner_t s_uart_owner = UART_OWNER_NONE;
-static SemaphoreHandle_t s_arbiter_mutex = NULL;
-static volatile int s_client_sock_9101 = -1;
-static volatile bool uart_driver_installed = false;
+typedef struct {
+    QueueHandle_t queue;
+} callback_context_t;
 
-// Спроба захопити UART1 конкретним джерелом
-bool uart_arbiter_acquire(uart_owner_t requester) {
-    bool granted = false;
-    xSemaphoreTake(s_arbiter_mutex, portMAX_DELAY);
-    if (s_uart_owner == UART_OWNER_NONE || s_uart_owner == requester) {
-        s_uart_owner = requester;
-        granted = true;
-    }
-    xSemaphoreGive(s_arbiter_mutex);
-    return granted;
+static void grbl_response_callback(const char *line, void *context)
+{
+    callback_context_t *ctx = (callback_context_t *)context;
+    if (!ctx || !ctx->queue || !line) return;
+
+    grbl_line_t item;
+    strlcpy(item.line, line, sizeof(item.line));
+    /* Never block the UART RX callback on a slow TCP client. */
+    (void)xQueueSend(ctx->queue, &item, 0);
 }
 
-// Звільнення UART1
-void uart_arbiter_release(uart_owner_t owner) {
-    xSemaphoreTake(s_arbiter_mutex, portMAX_DELAY);
-    if (s_uart_owner == owner) {
-        s_uart_owner = UART_OWNER_NONE;
+static bool socket_send_all(int sock, const void *data, size_t length)
+{
+    const uint8_t *p = (const uint8_t *)data;
+    while (length > 0) {
+        int sent = send(sock, p, length, 0);
+        if (sent <= 0) return false;
+        p += sent;
+        length -= (size_t)sent;
     }
-    xSemaphoreGive(s_arbiter_mutex);
+    return true;
 }
 
-// 3. Задача TCP-сервера на порту 9101 (TCP -> UART1)
-void tcp_9101_server_task(void *arg) {
-    struct sockaddr_in server_addr = {
-        .sin_family = AF_INET,
-        .sin_addr.s_addr = htonl(INADDR_ANY),
-        .sin_port = htons(TCP_PORT_9101),
-    };
+static void close_client(int sock, QueueHandle_t response_queue,
+                         grbl_owner_t owner, bool acquired)
+{
+    if (acquired) {
+        (void)grbl_set_callback(owner, NULL, NULL);
+        (void)grbl_close(owner);
+    }
+    if (response_queue) vQueueDelete(response_queue);
+    shutdown(sock, SHUT_RDWR);
+    close(sock);
+}
 
-    int listen_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    int opt = 1;
-    setsockopt(listen_sock, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-    bind(listen_sock, (struct sockaddr *)&server_addr, sizeof(server_addr));
-    listen(listen_sock, 1);
+static void serve_client(int sock)
+{
+    int nodelay = 1;
+    (void)setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
-    uint8_t *tcp_buf = malloc(UART_BUF_SIZE);
-    ESP_LOGI(TAG, "TCP міст GRBL запущено на порту %d", TCP_PORT_9101);
+    if (grbl_open(GRBL_OWNER_TCP_9101, 0) != ESP_OK) {
+        ESP_LOGW(TAG, "TCP client rejected: GRBL is busy");
+        close(sock);
+        return;
+    }
 
-    while (1) {
-        struct sockaddr_in client_addr;
-        socklen_t addr_len = sizeof(client_addr);
-        int sock = accept(listen_sock, (struct sockaddr *)&client_addr, &addr_len);
-        if (sock < 0) continue;
+    QueueHandle_t responses = xQueueCreate(TCP_9101_QUEUE_DEPTH, sizeof(grbl_line_t));
+    if (!responses) {
+        ESP_LOGE(TAG, "Cannot create response queue");
+        (void)grbl_close(GRBL_OWNER_TCP_9101);
+        close(sock);
+        return;
+    }
 
-        // Вимикаємо алгоритм Нагла (TCP_NODELAY), щоб команди ? та ручні кроки йшли без затримок
-        int nodelay = 1;
-        setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+    callback_context_t callback_context = { .queue = responses };
+    if (grbl_set_callback(GRBL_OWNER_TCP_9101,
+                          grbl_response_callback, &callback_context) != ESP_OK) {
+        vQueueDelete(responses);
+        (void)grbl_close(GRBL_OWNER_TCP_9101);
+        close(sock);
+        return;
+    }
 
-        ESP_LOGI(TAG, "Клієнт підключився до 9101");
-        s_client_sock_9101 = sock;
+    /* The existing NVS-backed option selects the acknowledged line mode. */
+    const bool acknowledged_mode = grbl_get_discard_responses();
+    uint8_t rx[TCP_9101_BUFFER_SIZE];
+    char line[TCP_9101_LINE_SIZE];
+    size_t line_length = 0;
+    bool command_in_flight = false;
+    bool failed = false;
+    QueueHandle_t commands = acknowledged_mode
+        ? xQueueCreate(TCP_9101_QUEUE_DEPTH, sizeof(grbl_line_t)) : NULL;
 
-        while (1) {
-            int len = recv(sock, tcp_buf, UART_BUF_SIZE, 0);
-            if (len <= 0) break; // Клієнт відключився
+    if (acknowledged_mode && !commands) {
+        close_client(sock, responses, GRBL_OWNER_TCP_9101, true);
+        close(sock);
+        return;
+    }
 
-            // Запитуємо в арбітра право на передачу в UART1
-            if (uart_arbiter_acquire(UART_OWNER_TCP_9101)) {
-                grbl_send_data(GRBL_OWNER_TCP_9101, tcp_buf, len);
+    ESP_LOGI(TAG, "Client connected; mode=%s",
+             acknowledged_mode ? "line/ACK" : "transparent");
+
+    while (!failed) {
+        fd_set read_set;
+        FD_ZERO(&read_set);
+        FD_SET(sock, &read_set);
+        struct timeval tv = { .tv_sec = 0, .tv_usec = 20000 };
+        int ready = select(sock + 1, &read_set, NULL, NULL, &tv);
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+
+        if (ready > 0 && FD_ISSET(sock, &read_set)) {
+            int count = recv(sock, rx, sizeof(rx), 0);
+            if (count <= 0) break;
+
+            if (!acknowledged_mode) {
+                if (grbl_send_data(GRBL_OWNER_TCP_9101, rx, (size_t)count) != ESP_OK) {
+                    failed = true;
+                }
             } else {
-                const char *busy_msg = "error:BUSY (UART locked by another task)\r\n";
-                send(sock, busy_msg, strlen(busy_msg), 0);
+                for (int i = 0; i < count && !failed; ++i) {
+                    char ch = (char)rx[i];
+                    if (ch == '\r') continue;
+                    if (ch == '\n') {
+                        if (line_length > 0) {
+                            grbl_line_t cmd;
+                            memcpy(cmd.line, line, line_length);
+                            cmd.line[line_length] = '\n';
+                            cmd.line[line_length + 1] = '\0';
+                            if (xQueueSend(commands, &cmd, 0) != pdTRUE) {
+                                ESP_LOGE(TAG, "Command queue overflow");
+                                failed = true;
+                            }
+                        }
+                        line_length = 0;
+                    } else if (line_length < TCP_9101_LINE_SIZE - 2) {
+                        line[line_length++] = ch;
+                    } else {
+                        ESP_LOGE(TAG, "TCP command line too long");
+                        failed = true;
+                    }
+                }
             }
         }
 
-        ESP_LOGI(TAG, "Клієнт 9101 відключився");
-        s_client_sock_9101 = -1;
-        close(sock);
-        uart_arbiter_release(UART_OWNER_TCP_9101);
+        grbl_line_t response;
+        while (xQueueReceive(responses, &response, 0) == pdTRUE) {
+            if (!acknowledged_mode) {
+                char out[TCP_9101_LINE_SIZE + 2];
+                size_t n = strlen(response.line);
+                memcpy(out, response.line, n);
+                out[n++] = '\r';
+                out[n++] = '\n';
+                if (!socket_send_all(sock, out, n)) failed = true;
+            } else if (strcmp(response.line, "ok") == 0) {
+                command_in_flight = false;
+            } else if (strncmp(response.line, "error", 5) == 0) {
+                ESP_LOGW(TAG, "GRBL rejected command: %s", response.line);
+                failed = true;
+            }
+        }
+
+        if (acknowledged_mode && !failed && !command_in_flight) {
+            grbl_line_t command;
+            if (xQueueReceive(commands, &command, 0) == pdTRUE) {
+                size_t n = strlen(command.line);
+                if (grbl_send_data(GRBL_OWNER_TCP_9101,
+                                   (const uint8_t *)command.line, n) != ESP_OK) {
+                    failed = true;
+                } else {
+                    command_in_flight = true;
+                }
+            }
+        }
     }
+
+    if (commands) vQueueDelete(commands);
+    close_client(sock, responses, GRBL_OWNER_TCP_9101, true);
+    ESP_LOGI(TAG, "TCP client disconnected%s", failed ? " (transfer stopped)" : "");
+}
+
+static void tcp_9101_server_task(void *argument)
+{
+    (void)argument;
+    struct sockaddr_in address = {
+        .sin_family = AF_INET,
+        .sin_addr.s_addr = htonl(INADDR_ANY),
+        .sin_port = htons(TCP_9101_PORT),
+    };
+
+    int listener = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+    if (listener < 0) {
+        ESP_LOGE(TAG, "socket failed: errno=%d", errno);
+        s_started = false;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    int reuse = 1;
+    (void)setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    if (bind(listener, (struct sockaddr *)&address, sizeof(address)) < 0 ||
+        listen(listener, 1) < 0) {
+        ESP_LOGE(TAG, "Cannot listen on port %d: errno=%d", TCP_9101_PORT, errno);
+        close(listener);
+        s_started = false;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ESP_LOGI(TAG, "TCP server listening on port %d", TCP_9101_PORT);
+    for (;;) {
+        struct sockaddr_storage peer;
+        socklen_t peer_len = sizeof(peer);
+        int sock = accept(listener, (struct sockaddr *)&peer, &peer_len);
+        if (sock < 0) {
+            if (errno == EINTR) continue;
+            ESP_LOGW(TAG, "accept failed: errno=%d", errno);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        serve_client(sock);
+    }
+}
+
+esp_err_t tcp_9101_start(void)
+{
+    if (s_started) return ESP_OK;
+    s_started = true;
+    if (xTaskCreate(tcp_9101_server_task, "tcp_9101",
+                    TCP_9101_TASK_STACK, NULL,
+                    TCP_9101_TASK_PRIORITY, NULL) != pdPASS) {
+        s_started = false;
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
 }
