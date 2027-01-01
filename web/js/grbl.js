@@ -547,6 +547,10 @@
                 console.warn("GRBL session heartbeat:", error);
                 stopHeartbeat();
                 sessionId = null;
+                clearSettings();
+                if (firmwareOutput) {
+                    firmwareOutput.textContent = "Немає даних. Сесію втрачено через таймаут. Підключіться до контролера повторно.";
+                }
                 setStatus(false, "Сесію втрачено");
             }
         }, 5000);
