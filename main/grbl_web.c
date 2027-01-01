@@ -969,6 +969,54 @@ static esp_err_t grbl_web_options_post_handler(httpd_req_t *req)
 }
 
 
+/* Return compile-time machine defaults from components/grbl/grbl.c. */
+static esp_err_t grbl_web_defaults_get_handler(httpd_req_t *req)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON *settings = cJSON_CreateArray();
+
+    if (root == NULL || settings == NULL) {
+        cJSON_Delete(root);
+        cJSON_Delete(settings);
+        return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
+    }
+
+    for (size_t i = 0; i < GRBL_SETTINGS_COUNT; i++) {
+        uint16_t id;
+        float value;
+
+        if (grbl_get_setting_default_by_index(i, &id, &value) != ESP_OK) {
+            cJSON_Delete(root);
+            cJSON_Delete(settings);
+            return grbl_web_send_error(req, "500 Internal Server Error", "defaults_read_error");
+        }
+
+        cJSON *item = cJSON_CreateObject();
+        if (item == NULL) {
+            cJSON_Delete(root);
+            cJSON_Delete(settings);
+            return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
+        }
+
+        cJSON_AddNumberToObject(item, "id", id);
+        cJSON_AddNumberToObject(item, "value", value);
+        cJSON_AddItemToArray(settings, item);
+    }
+
+    cJSON_AddItemToObject(root, "settings", settings);
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+
+    if (json == NULL) {
+        return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t err = httpd_resp_sendstr(req, json);
+    free(json);
+    return err;
+}
+
 /* Single GRBL settings archive stored in NVS. */
 static esp_err_t grbl_web_archive_get_handler(httpd_req_t *req)
 {
@@ -1284,6 +1332,13 @@ httpd_uri_t js_uri = {
         goto registration_error;
     }
 
+
+    httpd_uri_t defaults_get_uri = {
+        .uri = "/api/grbl/defaults", .method = HTTP_GET,
+        .handler = grbl_web_defaults_get_handler, .user_ctx = NULL
+    };
+    err = httpd_register_uri_handler(server, &defaults_get_uri);
+    if (err != ESP_OK) goto registration_error;
 
     httpd_uri_t archive_get_uri = {
         .uri = "/api/grbl/archive", .method = HTTP_GET,
