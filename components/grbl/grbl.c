@@ -67,6 +67,7 @@
  * --------------------------------------------------------- */
 
 static const char *TAG = "GRBL";
+static volatile bool s_response_ready = false;  // прапор готовності до відправки команди
 
 static SemaphoreHandle_t s_access_mutex = NULL;
 
@@ -302,6 +303,15 @@ static void grbl_uart_rx_callback(uart1_rx_event_t event,size_t length,void *con
     default:
         break;
     }
+}
+
+/* ---------------------------------------------------------
+ * Response ready check
+ * --------------------------------------------------------- */
+
+bool grbl_response_ready(void)
+{
+    return s_response_ready;
 }
 
 /* ---------------------------------------------------------
