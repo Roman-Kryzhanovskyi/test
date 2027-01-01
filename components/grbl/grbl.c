@@ -74,6 +74,8 @@ static grbl_owner_t s_owner = GRBL_OWNER_NONE;
 static grbl_status_t s_status = GRBL_STATUS_UNINITIALIZED;
 static uint32_t s_baudrate = GRBL_DEFAULT_BAUDRATE;
 static bool s_discard_responses = false;
+static volatile bool s_controller_connected = false;
+static char s_firmware_version[GRBL_RX_LINE_SIZE] = {0};
 
 /*  machine settings */
 static grbl_setting_t s_settings[GRBL_SETTINGS_COUNT] = {
@@ -207,6 +209,12 @@ static void grbl_rx_process_byte(uint8_t byte)
         s_rx_line[s_rx_line_length] = '\0';
 
         if (s_rx_line_length > 0) {
+            if (strncmp(s_rx_line, "[VER:", 5) == 0) {
+                strncpy(s_firmware_version, s_rx_line, sizeof(s_firmware_version) - 1);
+                s_firmware_version[sizeof(s_firmware_version) - 1] = '\0';
+                s_controller_connected = true;
+                ESP_LOGI(TAG, "GRBL controller detected: %s", s_firmware_version);
+            }
             grbl_owner_t owner = s_owner;
 
             if (owner > GRBL_OWNER_NONE && owner <= GRBL_OWNER_TCP_9101) {
@@ -346,8 +354,13 @@ esp_err_t grbl_init(void)
 
     s_owner = GRBL_OWNER_NONE;
     s_rx_line_length = 0;
+    s_controller_connected = false;
+    s_firmware_version[0] = '\0';
     s_status = GRBL_STATUS_IDLE;
-
+    err = uart1_write((const uint8_t *)"$I\n", 3);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to send GRBL identification command: %s", esp_err_to_name(err));
+    }
     ESP_LOGI(TAG, "GRBL Manager initialized");
 
     return ESP_OK;
@@ -647,6 +660,16 @@ bool grbl_get_discard_responses(void)
 grbl_status_t grbl_get_status(void)
 {
     return s_status;
+}
+
+bool grbl_is_connected(void)
+{
+    return s_controller_connected;
+}
+
+const char *grbl_get_firmware_version(void)
+{
+    return s_firmware_version;
 }
 
 /* ---------------------------------------------------------
