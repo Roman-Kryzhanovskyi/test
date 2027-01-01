@@ -848,6 +848,8 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
         return ESP_ERR_NO_MEM;
     }
 
+    esp_err_t err = ESP_FAIL;
+
     /* Start session watchdog. */
     if (xTaskCreate(
             grbl_web_watchdog_task,
@@ -870,7 +872,7 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
         .user_ctx = NULL
     };
 
-    esp_err_t err = httpd_register_uri_handler(
+    err = httpd_register_uri_handler(
         server,
         &connect_uri
     );
