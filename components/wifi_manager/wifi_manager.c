@@ -1390,7 +1390,8 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
     wifi_manager_status_t status;
 
     char escaped_ssid[96];
-    char response[256];
+    char escaped_ap_ssid[96];
+    char response[384];
 
     if (wifi_manager_get_status(&status) != ESP_OK) {
         httpd_resp_set_status(req, "500 Internal Server Error");
