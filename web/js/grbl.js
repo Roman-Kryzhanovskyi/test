@@ -20,10 +20,10 @@
     const disconnectButton = document.getElementById("btn-grbl-disconnect");
     const applySpeedButton = document.getElementById("btn-grbl-apply-speed");
 
-    const firmwareButton = document.getElementById("btn-grbl-read-firmware");
     const controllerButton = document.getElementById("btn-grbl-read-controller");
 
     const archiveButton = document.getElementById("btn-grbl-read-archive");
+    const saveArchiveButton = document.getElementById("btn-grbl-save-archive");
     const defaultsButton = document.getElementById("btn-grbl-defaults");
     const saveButton = document.getElementById("btn-grbl-save");
 
@@ -118,10 +118,6 @@
             discardResponsesInput.disabled = !connected || busy;
         }
 
-        if (firmwareButton) {
-            firmwareButton.disabled = !connected || busy;
-        }
-
         if (controllerButton) {
             controllerButton.disabled = !connected || busy;
         }
@@ -130,24 +126,10 @@
             baudrateInput.disabled = !connected || busy;
         }
 
-        /*
-         * Archive/defaults/save are not connected to the backend yet.
-         * They will be enabled after implementing their API endpoints.
-         */
-        if (archiveButton) {
-            archiveButton.disabled = true;
-            archiveButton.title = "API архіву ще не реалізована";
-        }
-
-        if (defaultsButton) {
-            defaultsButton.disabled = true;
-            defaultsButton.title = "Завантаження дефолтів ще не реалізоване";
-        }
-
-        if (saveButton) {
-            saveButton.disabled = true;
-            saveButton.title = "Запис таблиці ще не реалізований";
-        }
+        if (archiveButton) archiveButton.disabled = busy;
+        if (saveArchiveButton) saveArchiveButton.disabled = busy || !hasSettings();
+        if (defaultsButton) defaultsButton.disabled = busy;
+        if (saveButton) saveButton.disabled = busy || !connected || !hasSettings();
     }
 
     function setBusy(value) {
@@ -332,6 +314,21 @@
      * GRBL response processing
      * --------------------------------------------------------- */
 
+    const defaultSettings = {
+        0: 10, 1: 25, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0,
+        10: 1, 11: 0.010, 12: 0.002, 13: 0,
+        20: 0, 21: 0, 22: 0, 23: 0, 24: 25, 25: 500,
+        26: 250, 27: 1, 30: 1000, 31: 0, 32: 0,
+        100: 250, 101: 250, 102: 250,
+        110: 500, 111: 500, 112: 500,
+        120: 10, 121: 10, 122: 10,
+        130: 200, 131: 200, 132: 200
+    };
+
+    function hasSettings() {
+        return !!settingsBody && settingsBody.querySelectorAll("tr[data-setting-id]").length > 0;
+    }
+
     function clearSettings() {
         if (!settingsBody) return;
 
@@ -371,7 +368,9 @@
             valueCell.appendChild(input);
 
             const defaultCell = document.createElement("td");
-            defaultCell.textContent = "—";
+            defaultCell.textContent = Object.prototype.hasOwnProperty.call(defaultSettings, id)
+                ? String(defaultSettings[id])
+                : "—";
 
             const descriptionCell = document.createElement("td");
             descriptionCell.textContent =
@@ -643,6 +642,76 @@
     }
 
     /* ---------------------------------------------------------
+     * Archive, defaults and writing settings
+     * --------------------------------------------------------- */
+
+    async function saveArchive() {
+        if (busy || !hasSettings()) return;
+        const settings = Array.from(settingsBody.querySelectorAll("tr[data-setting-id]"))
+            .map(row => ({ id: Number(row.dataset.settingId), value: Number(row.querySelector("input").value) }));
+        if (settings.some(item => !Number.isFinite(item.value))) {
+            alert("Перевірте значення параметрів у таблиці.");
+            return;
+        }
+        setBusy(true);
+        try {
+            const result = await post("archive", { settings });
+            if (result.status !== "ok") throw new Error(result.status || "Помилка архівування");
+            alert("Набір параметрів збережено в архіві ESP32.");
+        } catch (error) {
+            alert("Не вдалося зберегти архів:\n" + error.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function readArchive() {
+        if (busy) return;
+        setBusy(true);
+        try {
+            const result = await get("archive");
+            if (!Array.isArray(result.settings) || result.settings.length === 0)
+                throw new Error("Архів порожній");
+            clearSettings();
+            result.settings.forEach(item => {
+                if (!Number.isInteger(Number(item.id)) || !Number.isFinite(Number(item.value)))
+                    throw new Error("Архів містить некоректні дані");
+                addSetting(Number(item.id), String(item.value));
+            });
+        } catch (error) {
+            alert("Не вдалося завантажити архів:\n" + error.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    function loadDefaults() {
+        if (busy) return;
+        clearSettings();
+        Object.entries(defaultSettings).forEach(([id, value]) => addSetting(Number(id), String(value)));
+    }
+
+    async function saveControllerSettings() {
+        if (busy || !connected || !hasSettings()) return;
+        const settings = Array.from(settingsBody.querySelectorAll("tr[data-setting-id]"))
+            .map(row => ({ id: Number(row.dataset.settingId), value: row.querySelector("input").value.trim() }));
+        if (settings.some(item => item.value === "" || !Number.isFinite(Number(item.value)))) {
+            alert("Перевірте значення параметрів у таблиці.");
+            return;
+        }
+        if (!confirm("Записати всі значення з таблиці в контролер GRBL?")) return;
+        setBusy(true);
+        try {
+            for (const item of settings) await sendCommand("$" + item.id + "=" + item.value);
+            alert("Параметри успішно записані в контролер.");
+        } catch (error) {
+            alert("Помилка запису параметрів:\n" + error.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    /* ---------------------------------------------------------
      * Event handlers
      * --------------------------------------------------------- */
 
@@ -685,9 +754,11 @@
 
     window.addEventListener("pagehide", releaseSessionOnPageExit);
 
-    firmwareButton?.addEventListener("click", readFirmware);
-
     controllerButton?.addEventListener("click", readController);
+    archiveButton?.addEventListener("click", readArchive);
+    saveArchiveButton?.addEventListener("click", saveArchive);
+    defaultsButton?.addEventListener("click", loadDefaults);
+    saveButton?.addEventListener("click", saveControllerSettings);
 
     /* ---------------------------------------------------------
      * Initial state
