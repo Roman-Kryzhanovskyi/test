@@ -67,7 +67,7 @@
  * --------------------------------------------------------- */
 
 static const char *TAG = "GRBL";
-static volatile bool s_response_ready = false;  // прапор готовності до відправки команди
+static volatile bool s_waiting_response = false;  // прапор готовності до відправки команди
 
 static SemaphoreHandle_t s_access_mutex = NULL;
 
@@ -211,6 +211,7 @@ static void grbl_rx_process_byte(uint8_t byte)
             if (owner > GRBL_OWNER_NONE && owner <= GRBL_OWNER_TCP_9101) {
                 grbl_callback_entry_t *entry = &s_callbacks[owner];
 
+                s_waiting_response = false;
                 if (entry->callback != NULL) {
                     entry->callback(s_rx_line, entry->context);
                 }
@@ -311,7 +312,7 @@ static void grbl_uart_rx_callback(uart1_rx_event_t event,size_t length,void *con
 
 bool grbl_response_ready(void)
 {
-    return s_response_ready;
+    return !s_waiting_response;
 }
 
 /* ---------------------------------------------------------
@@ -431,6 +432,7 @@ esp_err_t grbl_send(grbl_owner_t owner, const char *data)
         return ESP_ERR_INVALID_STATE;
     }
 
+    s_waiting_response = true;
     return uart1_write((const uint8_t *)data, strlen(data));
 }
 
