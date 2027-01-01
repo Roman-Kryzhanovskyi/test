@@ -357,8 +357,19 @@ esp_err_t grbl_init(void)
     s_controller_connected = false;
     s_firmware_version[0] = '\0';
     s_status = GRBL_STATUS_IDLE;
-    ESP_LOGI(TAG, "GRBL Manager initialized");
 
+    /* Read firmware identification once; cache it for the dashboard. */
+    err = uart1_write((const uint8_t *)"$I\n", 3);
+    if (err == ESP_OK) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        if (!s_controller_connected) {
+            ESP_LOGW(TAG, "GRBL controller did not answer startup $I probe");
+        }
+    } else {
+        ESP_LOGW(TAG, "Could not send startup $I probe: %s", esp_err_to_name(err));
+    }
+
+    ESP_LOGI(TAG, "GRBL Manager initialized");
     return ESP_OK;
 }
 
@@ -661,12 +672,6 @@ grbl_status_t grbl_get_status(void)
 bool grbl_is_connected(void)
 {
     return s_controller_connected;
-}
-
-void grbl_controller_probe_start(void)
-{
-    s_controller_connected = false;
-    s_firmware_version[0] = '\0';
 }
 
 const char *grbl_get_firmware_version(void)
