@@ -38,6 +38,7 @@
     let busy = false;
     let sessionId = null;
     let heartbeatTimer = null;
+    let connectionStatusText = "Відключено";
 
     /* ---------------------------------------------------------
      * GRBL setting descriptions
@@ -86,6 +87,7 @@
 
     function setStatus(isConnected, text) {
         connected = isConnected;
+        connectionStatusText = text;
 
         if (statusDot) {
             statusDot.style.background =
@@ -154,7 +156,7 @@
         if (statusText && connected) {
             statusText.textContent = value
                 ? "Обмін з контролером..."
-                : "Підключено";
+                : connectionStatusText;
         }
 
         updateControls();
