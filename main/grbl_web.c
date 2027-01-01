@@ -1136,6 +1136,7 @@ static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
 
     if (xSemaphoreTake(s_mutex, 0) != pdTRUE) {
         busy = true;
+        reported_owner = grbl_get_owner();
     } else {
         if (s_connected) {
             /* The GRBL settings page currently owns the controller. */
