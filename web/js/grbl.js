@@ -18,6 +18,7 @@
 
     const connectButton = document.getElementById("btn-grbl-connect");
     const disconnectButton = document.getElementById("btn-grbl-disconnect");
+    const applySpeedButton = document.getElementById("btn-grbl-apply-speed");
 
     const firmwareButton = document.getElementById("btn-grbl-read-firmware");
     const controllerButton = document.getElementById("btn-grbl-read-controller");
@@ -107,6 +108,14 @@
             disconnectButton.disabled = !connected || busy;
         }
 
+        if (applySpeedButton) {
+            applySpeedButton.disabled = !connected || busy;
+        }
+
+        if (discardResponsesInput) {
+            discardResponsesInput.disabled = !connected || busy;
+        }
+
         if (firmwareButton) {
             firmwareButton.disabled = !connected || busy;
         }
@@ -116,7 +125,7 @@
         }
 
         if (baudrateInput) {
-            baudrateInput.disabled = connected || busy;
+            baudrateInput.disabled = !connected || busy;
         }
 
         /*
@@ -257,8 +266,13 @@
         const value = discardResponsesInput.checked;
 
         try {
+            if (!connected || sessionId === null) {
+                throw new Error("Спочатку підключіться до GRBL");
+            }
+
             const result = await post("options", {
-                discard_responses: value
+                discard_responses: value,
+                session: sessionId
             });
 
             if (result.status !== "ok" ||
@@ -276,6 +290,29 @@
         }
     }
 
+    async function applySpeed() {
+        if (busy || !connected || sessionId === null || !baudrateInput) return;
+
+        const baudrate = Number(baudrateInput.value);
+        if (!Number.isInteger(baudrate) || baudrate < 9600 || baudrate > 250000) {
+            alert("Некоректна швидкість UART");
+            return;
+        }
+
+        setBusy(true);
+        try {
+            const result = await post("speed", { baudrate, session: sessionId });
+            if (result.status !== "ok" || Number(result.baudrate) !== baudrate) {
+                throw new Error(result.status || "Помилка застосування швидкості");
+            }
+            alert("Швидкість UART застосовано: " + baudrate + " baud");
+        } catch (error) {
+            console.error("GRBL speed:", error);
+            alert("Не вдалося застосувати швидкість UART:\n" + error.message);
+        } finally {
+            setBusy(false);
+        }
+    }
     /* ---------------------------------------------------------
      * GRBL response processing
      * --------------------------------------------------------- */
@@ -567,6 +604,8 @@
 
     connectButton?.addEventListener("click", connect);
 
+    applySpeedButton?.addEventListener("click", applySpeed);
+
     disconnectButton?.addEventListener("click", disconnect);
 
     window.addEventListener("pagehide", () => {
@@ -590,6 +629,7 @@
      * Initial state
      * --------------------------------------------------------- */
 
+    loadBaudrate();
     loadOptions();
     setStatus(false, "Відключено");
 })();
