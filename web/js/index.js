@@ -6,9 +6,13 @@ async function refreshIndexNetworkStatus() {
 
         const networkLabel = document.querySelector(".top-status .status:first-child");
         if (networkLabel) {
+            const active = data.connected || data.ap_enabled;
             networkLabel.lastChild.textContent = data.connected
                 ? "Мережа"
-                : (data.ap_enabled ? "Точка доступу" : "Немає мережі");
+                : (data.ap_enabled ? "Точка доступу" : "");
+            const dot = networkLabel.querySelector(".dot");
+            if (dot) dot.style.display = active ? "" : "none";
+            networkLabel.style.opacity = active ? "1" : "0.45";
         }
 
         if (ipElement) {
@@ -46,7 +50,6 @@ async function refreshIndexGrblStatus() {
         if (!response.ok) throw new Error("HTTP " + response.status);
         const data = await response.json();
         if (ownerElement) ownerElement.textContent = data.owner || (data.busy ? "Зайнятий" : "Вільний");
-        if (data.busy) return;
         const connected = data.connected === true;
         if (connectionElement) {
             connectionElement.textContent = connected ? "Підключено" : "Не підключено";
@@ -65,7 +68,7 @@ async function refreshIndexGrblStatus() {
     }
 }
 refreshIndexGrblStatus();
-indexGrblStatusTimer = setInterval(refreshIndexGrblStatus, 1000);
+indexGrblStatusTimer = setInterval(refreshIndexGrblStatus, 3000);
 
 window.addEventListener("pagehide", () => {
     if (indexGrblStatusTimer !== null) {
