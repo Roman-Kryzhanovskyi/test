@@ -90,6 +90,17 @@ esp_err_t grbl_open(
 );
 
 /**
+ * @brief Acquire GRBL access and set UART speed atomically.
+ *
+ * This function is intended for the WEB owner.
+ */
+esp_err_t grbl_open_with_speed(
+    grbl_owner_t owner,
+    uint32_t baudrate,
+    uint32_t timeout_ms
+);
+
+/**
  * @brief Release exclusive access to GRBL.
  *
  * @param owner Current owner.

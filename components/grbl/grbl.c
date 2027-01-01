@@ -384,6 +384,65 @@ esp_err_t grbl_open(grbl_owner_t owner, uint32_t timeout_ms)
     return ESP_OK;
 }
 
+esp_err_t grbl_open_with_speed(
+    grbl_owner_t owner,
+    uint32_t baudrate,
+    uint32_t timeout_ms
+)
+{
+    if (s_status == GRBL_STATUS_UNINITIALIZED) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (owner != GRBL_OWNER_WEB || baudrate == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    TickType_t timeout = (timeout_ms == UINT32_MAX)
+        ? portMAX_DELAY
+        : pdMS_TO_TICKS(timeout_ms);
+
+    if (xSemaphoreTake(s_access_mutex, timeout) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    uint32_t old_baudrate = s_baudrate;
+
+    esp_err_t err = uart1_set_speed(baudrate);
+
+    if (err != ESP_OK) {
+        xSemaphoreGive(s_access_mutex);
+        return err;
+    }
+
+    err = grbl_nvs_save_u32("baudrate", baudrate);
+
+    if (err != ESP_OK) {
+        esp_err_t restore_err = uart1_set_speed(old_baudrate);
+
+        if (restore_err != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to restore UART speed");
+            s_status = GRBL_STATUS_ERROR;
+        }
+
+        xSemaphoreGive(s_access_mutex);
+        return err;
+    }
+
+    s_baudrate = baudrate;
+    s_owner = owner;
+    s_status = GRBL_STATUS_BUSY;
+    s_rx_line_length = 0;
+
+    ESP_LOGI(
+        TAG,
+        "Access acquired by WEB, baudrate: %lu",
+        (unsigned long)baudrate
+    );
+
+    return ESP_OK;
+}
+
 esp_err_t grbl_close(grbl_owner_t owner)
 {
     if (s_status == GRBL_STATUS_UNINITIALIZED) {
