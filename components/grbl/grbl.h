@@ -49,6 +49,7 @@ typedef struct {
     float current_value;
     bool current_valid;
 } grbl_setting_t;
+
 /* ---------------------------------------------------------
  * RX callback
  * --------------------------------------------------------- */
@@ -144,6 +145,13 @@ esp_err_t grbl_set_callback(
 esp_err_t grbl_set_speed(uint32_t baudrate);
 
 uint32_t grbl_get_speed(void);
+
+/* ---------------------------------------------------------
+ * Controller response settings
+ * --------------------------------------------------------- */
+
+esp_err_t grbl_set_discard_responses(bool enabled);
+bool grbl_get_discard_responses(void);
 
 /*----------------------------------------------------------
  * PARAMETERS
