@@ -199,9 +199,79 @@ static esp_err_t grbl_web_js_handler(httpd_req_t *req)
  * POST /api/grbl/connect
  * --------------------------------------------------------- */
 
+
 static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "POST /api/grbl/connect");
+
+    /* Receive request body. */
+
+    if (req->content_len == 0 ||
+        req->content_len >= GRBL_WEB_REQUEST_SIZE) {
+
+        return grbl_web_send_error(
+            req,
+            "400 Bad Request",
+            "invalid_request_size"
+        );
+    }
+
+    char body[GRBL_WEB_REQUEST_SIZE];
+    size_t received = 0;
+
+    while (received < req->content_len) {
+
+        int ret = httpd_req_recv(
+            req,
+            body + received,
+            req->content_len - received
+        );
+
+        if (ret <= 0) {
+            return ESP_FAIL;
+        }
+
+        received += (size_t)ret;
+    }
+
+    body[received] = '\0';
+
+    /* Parse JSON. */
+
+    cJSON *root = cJSON_Parse(body);
+
+    if (root == NULL) {
+        return grbl_web_send_error(
+            req,
+            "400 Bad Request",
+            "invalid_json"
+        );
+    }
+
+    cJSON *baud_json = cJSON_GetObjectItemCaseSensitive(
+        root,
+        "baudrate"
+    );
+
+    if (!cJSON_IsNumber(baud_json) ||
+        baud_json->valuedouble < 9600 ||
+        baud_json->valuedouble > 250000 ||
+        baud_json->valuedouble != (double)(uint32_t)baud_json->valuedouble) {
+
+        cJSON_Delete(root);
+
+        return grbl_web_send_error(
+            req,
+            "400 Bad Request",
+            "invalid_baudrate"
+        );
+    }
+
+    uint32_t baudrate = (uint32_t)baud_json->valuedouble;
+
+    cJSON_Delete(root);
+
+    /* Serialize connection. */
 
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
         return ESP_FAIL;
@@ -217,7 +287,13 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
         );
     }
 
-    esp_err_t err = grbl_open(GRBL_OWNER_WEB, 0);
+    /* Acquire GRBL and configure UART speed atomically. */
+
+    esp_err_t err = grbl_open_with_speed(
+        GRBL_OWNER_WEB,
+        baudrate,
+        0
+    );
 
     if (err != ESP_OK) {
         xSemaphoreGive(s_mutex);
