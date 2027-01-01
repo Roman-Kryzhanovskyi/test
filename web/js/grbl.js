@@ -474,28 +474,61 @@
 
     async function connect() {
         if (busy || connected) return;
+
         setBusy(true);
+
         try {
             const result = await post("connect");
-            if (result.status !== "connected" || !Number.isInteger(Number(result.session)) || Number(result.session) <= 0) {
+
+            if (result.status !== "connected" ||
+                !Number.isInteger(Number(result.session)) ||
+                Number(result.session) <= 0) {
                 throw new Error(result.status || "Помилка підключення");
             }
+
             sessionId = Number(result.session);
             setStatus(true, "Підключено");
             startHeartbeat();
             clearSettings();
-            if (firmwareOutput) firmwareOutput.textContent = "";
-            await sendCommand("$I");
+
+            if (firmwareOutput) {
+                firmwareOutput.textContent = "";
+            }
+
+            /*
+             * Acquiring the manager is independent from GRBL hardware
+             * responding at the currently selected UART speed.
+             * Keep the session even if this initial probe times out:
+             * the user must still be able to apply the correct baudrate.
+             */
+            try {
+                await sendCommand("$I");
+            } catch (probeError) {
+                console.warn("Initial GRBL probe failed:", probeError);
+                setStatus(true, "Підключено — немає відповіді");
+                alert(
+                    "Доступ до менеджера GRBL отримано, але контролер не відповідає. " +
+                    "Перевірте швидкість UART і натисніть «Застосувати швидкість».\n\n" +
+                    probeError.message
+                );
+            }
+
         } catch (error) {
             console.error("GRBL connect:", error);
+
             if (sessionId !== null) {
-                try { await post("disconnect", { session: sessionId }); }
-                catch (disconnectError) { console.error("GRBL disconnect after connect error:", disconnectError); }
+                try {
+                    await post("disconnect", { session: sessionId });
+                } catch (disconnectError) {
+                    console.error("GRBL disconnect after connect error:", disconnectError);
+                }
             }
+
             stopHeartbeat();
             sessionId = null;
             setStatus(false, "Помилка підключення");
-            alert("Не вдалося підключитися до GRBL:\n" + error.message);
+            alert("Не вдалося отримати доступ до GRBL:\n" + error.message);
+
         } finally {
             setBusy(false);
         }
