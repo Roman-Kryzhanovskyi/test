@@ -589,6 +589,28 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
 }
 
 /* ---------------------------------------------------------
+ * HTTP: UART speed
+ *
+ * GET /api/grbl/speed
+ * --------------------------------------------------------- */
+
+static esp_err_t grbl_web_speed_get_handler(httpd_req_t *req)
+{
+    char json[64];
+
+    snprintf(
+        json,
+        sizeof(json),
+        "{\"baudrate\":%lu}",
+        (unsigned long)grbl_get_speed()
+    );
+
+    httpd_resp_set_type(req, "application/json");
+
+    return httpd_resp_sendstr(req, json);
+}
+
+/* ---------------------------------------------------------
  * HTTP: Controller options
  *
  * GET  /api/grbl/options
@@ -845,6 +867,22 @@ httpd_uri_t js_uri = {
             send_uri.method
         );
 
+        goto registration_error;
+    }
+
+    /* UART speed */
+
+    httpd_uri_t speed_get_uri = {
+        .uri = "/api/grbl/speed",
+        .method = HTTP_GET,
+        .handler = grbl_web_speed_get_handler,
+        .user_ctx = NULL
+    };
+
+    err = httpd_register_uri_handler(server, &speed_get_uri);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Speed GET handler registration failed");
         goto registration_error;
     }
 
