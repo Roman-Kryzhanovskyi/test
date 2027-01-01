@@ -697,6 +697,76 @@ static esp_err_t grbl_web_speed_get_handler(httpd_req_t *req)
 }
 
 /* ---------------------------------------------------------
+ * HTTP: Apply UART speed
+ *
+ * POST /api/grbl/speed
+ * --------------------------------------------------------- */
+
+static esp_err_t grbl_web_speed_post_handler(httpd_req_t *req)
+{
+    char body[GRBL_WEB_REQUEST_SIZE];
+
+    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_request_size");
+    }
+
+    size_t received = 0;
+    while (received < req->content_len) {
+        int ret = httpd_req_recv(req, body + received, req->content_len - received);
+        if (ret <= 0) return ESP_FAIL;
+        received += (size_t)ret;
+    }
+    body[received] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+    if (root == NULL) {
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_json");
+    }
+
+    cJSON *baud_json = cJSON_GetObjectItemCaseSensitive(root, "baudrate");
+    cJSON *session_json = cJSON_GetObjectItemCaseSensitive(root, "session");
+
+    if (!cJSON_IsNumber(baud_json) ||
+        baud_json->valuedouble < 9600 ||
+        baud_json->valuedouble > 250000 ||
+        baud_json->valuedouble != (double)(uint32_t)baud_json->valuedouble ||
+        !cJSON_IsNumber(session_json) ||
+        session_json->valuedouble < 1 ||
+        session_json->valuedouble > 4294967295.0 ||
+        session_json->valuedouble != (double)(uint32_t)session_json->valuedouble) {
+        cJSON_Delete(root);
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_parameters");
+    }
+
+    uint32_t baudrate = (uint32_t)baud_json->valuedouble;
+    uint32_t request_session = (uint32_t)session_json->valuedouble;
+    cJSON_Delete(root);
+
+    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) return ESP_FAIL;
+
+    if (!s_connected || request_session != s_session_id) {
+        xSemaphoreGive(s_mutex);
+        return grbl_web_send_error(req, "409 Conflict", "stale_session");
+    }
+
+    s_last_activity = xTaskGetTickCount();
+    esp_err_t err = grbl_set_speed_for_owner(GRBL_OWNER_WEB_SETTINGS, baudrate);
+
+    xSemaphoreGive(s_mutex);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to apply UART speed: %s", esp_err_to_name(err));
+        return grbl_web_send_error(req, "400 Bad Request", "apply_speed_failed");
+    }
+
+    char json[64];
+    snprintf(json, sizeof(json), "{\\"status\\":\\"ok\\",\\"baudrate\\":%lu}",
+             (unsigned long)grbl_get_speed());
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, json);
+}
+
+/* ---------------------------------------------------------
  * HTTP: Controller options
  *
  * GET  /api/grbl/options
@@ -735,89 +805,63 @@ static esp_err_t grbl_web_options_get_handler(httpd_req_t *req)
 
 static esp_err_t grbl_web_options_post_handler(httpd_req_t *req)
 {
-    if (req->content_len == 0 ||
-        req->content_len >= GRBL_WEB_REQUEST_SIZE) {
-
-        return grbl_web_send_error(
-            req,
-            "400 Bad Request",
-            "invalid_request_size"
-        );
-    }
-
     char body[GRBL_WEB_REQUEST_SIZE];
 
-    size_t received = 0;
-
-    while (received < req->content_len) {
-
-        int ret = httpd_req_recv(
-            req,
-            body + received,
-            req->content_len - received
-        );
-
-        if (ret <= 0) {
-            return ESP_FAIL;
-        }
-
-        received += (size_t)ret;
+    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_request_size");
     }
 
+    size_t received = 0;
+    while (received < req->content_len) {
+        int ret = httpd_req_recv(req, body + received, req->content_len - received);
+        if (ret <= 0) return ESP_FAIL;
+        received += (size_t)ret;
+    }
     body[received] = '\0';
 
     cJSON *root = cJSON_Parse(body);
-
     if (root == NULL) {
-        return grbl_web_send_error(
-            req,
-            "400 Bad Request",
-            "invalid_json"
-        );
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_json");
     }
 
-    cJSON *discard_json = cJSON_GetObjectItemCaseSensitive(
-        root,
-        "discard_responses"
-    );
+    cJSON *discard_json = cJSON_GetObjectItemCaseSensitive(root, "discard_responses");
+    cJSON *session_json = cJSON_GetObjectItemCaseSensitive(root, "session");
 
-    if (!cJSON_IsBool(discard_json)) {
+    if (!cJSON_IsBool(discard_json) ||
+        !cJSON_IsNumber(session_json) ||
+        session_json->valuedouble < 1 ||
+        session_json->valuedouble > 4294967295.0 ||
+        session_json->valuedouble != (double)(uint32_t)session_json->valuedouble) {
         cJSON_Delete(root);
-
-        return grbl_web_send_error(
-            req,
-            "400 Bad Request",
-            "invalid_discard_responses"
-        );
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_parameters");
     }
 
     bool enabled = cJSON_IsTrue(discard_json);
-
+    uint32_t request_session = (uint32_t)session_json->valuedouble;
     cJSON_Delete(root);
 
+    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) return ESP_FAIL;
+
+    if (!s_connected || request_session != s_session_id) {
+        xSemaphoreGive(s_mutex);
+        return grbl_web_send_error(req, "409 Conflict", "stale_session");
+    }
+
+    s_last_activity = xTaskGetTickCount();
     esp_err_t err = grbl_set_discard_responses(enabled);
+    xSemaphoreGive(s_mutex);
 
     if (err != ESP_OK) {
-        ESP_LOGE(
-            TAG,
-            "Failed to save controller options: %s",
-            esp_err_to_name(err)
-        );
-
-        return grbl_web_send_error(
-            req,
-            "500 Internal Server Error",
-            "save_error"
-        );
+        ESP_LOGE(TAG, "Failed to save controller options: %s", esp_err_to_name(err));
+        return grbl_web_send_error(req, "500 Internal Server Error", "save_error");
     }
 
     httpd_resp_set_type(req, "application/json");
-
     return httpd_resp_sendstr(
         req,
         enabled
-            ? "{\"status\":\"ok\",\"discard_responses\":true}"
-            : "{\"status\":\"ok\",\"discard_responses\":false}"
+            ? "{\\"status\\":\\"ok\\",\\"discard_responses\\":true}"
+            : "{\\"status\\":\\"ok\\",\\"discard_responses\\":false}"
     );
 }
 
@@ -985,8 +1029,7 @@ httpd_uri_t js_uri = {
         goto registration_error;
     }
 
-    /* UART speed */
-
+    /* UART speed: GET saved value. */
     httpd_uri_t speed_get_uri = {
         .uri = "/api/grbl/speed",
         .method = HTTP_GET,
@@ -995,13 +1038,26 @@ httpd_uri_t js_uri = {
     };
 
     err = httpd_register_uri_handler(server, &speed_get_uri);
-
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Speed GET handler registration failed");
         goto registration_error;
     }
 
-        /* Controller options: GET */
+    /* UART speed: POST apply while owning the manager. */
+    httpd_uri_t speed_post_uri = {
+        .uri = "/api/grbl/speed",
+        .method = HTTP_POST,
+        .handler = grbl_web_speed_post_handler,
+        .user_ctx = NULL
+    };
+
+    err = httpd_register_uri_handler(server, &speed_post_uri);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Speed POST handler registration failed");
+        goto registration_error;
+    }
+
+    /* Controller options: GET */
 
     httpd_uri_t options_get_uri = {
         .uri = "/api/grbl/options",
