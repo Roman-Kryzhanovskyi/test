@@ -571,7 +571,7 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
         if (ret <= 0) return ESP_FAIL;
         received += (size_t)ret;
     }
-    body[received] = '\\0';
+    body[received] = '\0';
 
     cJSON *root = cJSON_Parse(body);
     if (root == NULL) {
@@ -606,7 +606,7 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
     xSemaphoreGive(s_mutex);
 
     httpd_resp_set_type(req, "application/json");
-    return httpd_resp_sendstr(req, "{\\"status\\":\\"disconnected\\"}");
+    return httpd_resp_sendstr(req, "{\"status\":\"disconnected\"}");
 }
 
 /* ---------------------------------------------------------
@@ -628,7 +628,7 @@ static esp_err_t grbl_web_heartbeat_handler(httpd_req_t *req)
         if (ret <= 0) return ESP_FAIL;
         received += (size_t)ret;
     }
-    body[received] = '\\0';
+    body[received] = '\0';
 
     cJSON *root = cJSON_Parse(body);
     if (root == NULL) {
