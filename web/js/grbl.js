@@ -35,6 +35,8 @@
 
     let connected = false;
     let busy = false;
+    let sessionId = null;
+    let heartbeatTimer = null;
 
     /* ---------------------------------------------------------
      * GRBL setting descriptions
@@ -422,7 +424,9 @@
             throw new Error("Контролер не підключений");
         }
 
-        const result = await post("send", { command });
+        if (sessionId === null) throw new Error("Немає активної сесії GRBL");
+
+        const result = await post("send", { command, session: sessionId });
 
         return processResponse(result);
     }
@@ -432,108 +436,77 @@
      * --------------------------------------------------------- */
 
     async function connect() {
-        if (busy || connected) {
-            return;
-        }
-
+        if (busy || connected) return;
         setBusy(true);
-
         try {
-            /*
-             * Baudrate is currently configured in firmware.
-             * The input will be connected to its API separately.
-             */
-            const baudrate = Number(baudrateInput.value);
-
-            if (!Number.isInteger(baudrate) || baudrate < 9600 || baudrate > 250000) {
-                throw new Error("Некоректна швидкість UART");
-            }
-
-            const result = await post("connect", { baudrate });
-
-            if (result.status !== "connected") {
+            const result = await post("connect");
+            if (result.status !== "connected" || !Number.isInteger(Number(result.session)) || Number(result.session) <= 0) {
                 throw new Error(result.status || "Помилка підключення");
             }
-
+            sessionId = Number(result.session);
             setStatus(true, "Підключено");
-
+            startHeartbeat();
             clearSettings();
-
-            if (firmwareOutput) {
-                firmwareOutput.textContent = "";
-            }
-
-            /*
-             * Read firmware information.
-             */
+            if (firmwareOutput) firmwareOutput.textContent = "";
             await sendCommand("$I");
-
         } catch (error) {
             console.error("GRBL connect:", error);
-
-            /*
-             * If the connection was opened but the first command failed,
-             * try to release WEB ownership.
-             */
-            if (connected) {
-                try {
-                    await post("disconnect");
-                } catch (disconnectError) {
-                    console.error(
-                        "GRBL disconnect after connect error:",
-                        disconnectError
-                    );
-                }
+            if (sessionId !== null) {
+                try { await post("disconnect", { session: sessionId }); }
+                catch (disconnectError) { console.error("GRBL disconnect after connect error:", disconnectError); }
             }
-
+            stopHeartbeat();
+            sessionId = null;
             setStatus(false, "Помилка підключення");
-
-            alert(`Не вдалося підключитися до GRBL:\n${error.message}`);
-
+            alert("Не вдалося підключитися до GRBL:\n" + error.message);
         } finally {
             setBusy(false);
         }
     }
 
+    function startHeartbeat() {
+        stopHeartbeat();
+        heartbeatTimer = window.setInterval(async () => {
+            if (sessionId === null) return;
+            try { await post("heartbeat", { session: sessionId }); }
+            catch (error) {
+                console.warn("GRBL session heartbeat:", error);
+                stopHeartbeat();
+                sessionId = null;
+                setStatus(false, "Сесію втрачено");
+            }
+        }, 5000);
+    }
+
+    function stopHeartbeat() {
+        if (heartbeatTimer !== null) {
+            window.clearInterval(heartbeatTimer);
+            heartbeatTimer = null;
+        }
+    }
     /* ---------------------------------------------------------
      * Disconnect
      * --------------------------------------------------------- */
 
     async function disconnect() {
-        if (busy || !connected) {
-            return;
-        }
-
+        if (busy || !connected || sessionId === null) return;
         setBusy(true);
-
         try {
-            const result = await post("disconnect");
-
-            if (result.status !== "disconnected") {
-                throw new Error(result.status || "Помилка відключення");
-            }
-
+            const result = await post("disconnect", { session: sessionId });
+            if (result.status !== "disconnected") throw new Error(result.status || "Помилка відключення");
+            stopHeartbeat();
+            sessionId = null;
             clearSettings();
-
-            if (firmwareOutput) {
-                firmwareOutput.textContent =
-                    "Немає даних. Підключіться до контролера та прочитайте інформацію.";
-            }
-
+            if (firmwareOutput) firmwareOutput.textContent = "Немає даних. Підключіться до контролера та прочитайте інформацію.";
             await loadBaudrate();
-
             setStatus(false, "Відключено");
-
         } catch (error) {
             console.error("GRBL disconnect:", error);
-
-            alert(`Помилка відключення:\n${error.message}`);
-
+            alert("Помилка відключення:\n" + error.message);
         } finally {
             setBusy(false);
         }
     }
-
     /* ---------------------------------------------------------
      * Read firmware
      * --------------------------------------------------------- */
@@ -595,6 +568,19 @@
     connectButton?.addEventListener("click", connect);
 
     disconnectButton?.addEventListener("click", disconnect);
+
+    window.addEventListener("pagehide", () => {
+        if (sessionId === null) return;
+        const payload = JSON.stringify({ session: sessionId });
+        fetch(API + "/disconnect", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payload,
+            keepalive: true
+        });
+        stopHeartbeat();
+        sessionId = null;
+    });
 
     firmwareButton?.addEventListener("click", readFirmware);
 
