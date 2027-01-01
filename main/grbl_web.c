@@ -1102,8 +1102,79 @@ static esp_err_t grbl_web_archive_post_handler(httpd_req_t *req)
 }
 
 /* ---------------------------------------------------------
- * Physical GRBL controller status
+ * Physical GRBL controller status probe
  * --------------------------------------------------------- */
+
+static SemaphoreHandle_t s_probe_sem = NULL;
+
+static void grbl_web_probe_rx_callback(const char *line, void *context)
+{
+    (void)context;
+
+    if (line != NULL && strncmp(line, "[VER:", 5) == 0 &&
+        s_probe_sem != NULL) {
+        xSemaphoreGive(s_probe_sem);
+    }
+}
+
+static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
+{
+    bool busy = false;
+
+    if (xSemaphoreTake(s_mutex, 0) != pdTRUE) {
+        busy = true;
+    } else {
+        if (s_connected) {
+            /* The GRBL settings page currently owns the controller. */
+            busy = true;
+        } else {
+            esp_err_t err = grbl_open(GRBL_OWNER_WEB_SETTINGS, 0);
+            if (err != ESP_OK) {
+                busy = true;
+            } else {
+                xSemaphoreTake(s_probe_sem, 0);
+                grbl_controller_probe_start();
+
+                err = grbl_set_callback(
+                    GRBL_OWNER_WEB_SETTINGS,
+                    grbl_web_probe_rx_callback,
+                    NULL
+                );
+
+                if (err == ESP_OK) {
+                    err = grbl_send(GRBL_OWNER_WEB_SETTINGS, "$I\\n");
+                }
+
+                if (err == ESP_OK) {
+                    xSemaphoreTake(s_probe_sem, pdMS_TO_TICKS(500));
+                }
+
+                grbl_set_callback(GRBL_OWNER_WEB_SETTINGS, NULL, NULL);
+                grbl_close(GRBL_OWNER_WEB_SETTINGS);
+            }
+        }
+
+        xSemaphoreGive(s_mutex);
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) return ESP_ERR_NO_MEM;
+
+    cJSON_AddBoolToObject(root, "connected", grbl_is_connected());
+    cJSON_AddStringToObject(root, "version", grbl_get_firmware_version());
+    cJSON_AddBoolToObject(root, "busy", busy);
+
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (json == NULL) return ESP_ERR_NO_MEM;
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t result = httpd_resp_sendstr(req, json);
+    free(json);
+    return result;
+}
+
 static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
 {
     cJSON *root = cJSON_CreateObject();
@@ -1154,6 +1225,13 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
 
         ESP_LOGE(TAG, "Failed to create response queue");
 
+        return ESP_ERR_NO_MEM;
+    }
+
+    s_probe_sem = xSemaphoreCreateBinary();
+    if (s_probe_sem == NULL) {
+        vQueueDelete(s_response_queue);
+        s_response_queue = NULL;
         return ESP_ERR_NO_MEM;
     }
 
@@ -1393,6 +1471,11 @@ registration_error:
 
     vSemaphoreDelete(s_mutex);
     s_mutex = NULL;
+
+    if (s_probe_sem != NULL) {
+        vSemaphoreDelete(s_probe_sem);
+        s_probe_sem = NULL;
+    }
 
     vQueueDelete(s_response_queue);
     s_response_queue = NULL;
