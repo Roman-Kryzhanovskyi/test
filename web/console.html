@@ -95,26 +95,23 @@
         <div class="console-monitor" role="log" aria-label="Вивід команд GRBL">
           <div class="console-placeholder">Очікування підключення до контролера...</div>
         </div>
-      </section>
-
-      <section class="card console-command-card">
-        <div class="card-title">Команда</div>
-        <div class="console-command-row">
-          <input type="text" list="console-command-history"
-                 placeholder="Введіть команду GRBL..." autocomplete="off">
-          <datalist id="console-command-history">
-            <option value="$I">
-            <option value="$$">
-            <option value="$G">
-            <option value="$H">
-            <option value="?">
-            <option value="!">
-            <option value="~">
-            <option value="Ctrl-X">
-          </datalist>
-          <button type="button">Надіслати</button>
+        <div class="console-command-inline">
+          <div class="console-command-row">
+            <input type="text" list="console-command-history"
+                   placeholder="Введіть команду GRBL..." autocomplete="off">
+            <datalist id="console-command-history">
+              <option value="$I">
+              <option value="$">
+              <option value="$G">
+              <option value="$H">
+              <option value="?">
+              <option value="!">
+              <option value="~">
+              <option value="Ctrl-X">
+            </datalist>
+            <button type="button">Надіслати</button>
+          </div>
         </div>
-        <div class="console-command-hint">Історія команд буде доступна після підключення.</div>
       </section>
 
       <section class="card console-shortcuts-card">
@@ -136,6 +133,12 @@
               <button type="button" class="secondary">Продовжити · ~</button>
               <button type="button" class="secondary">Скидання · Ctrl-X</button>
               <button type="button" class="secondary">Homing · $H</button>
+            </div>
+            <div class="console-jog-buttons" aria-label="Напрямки переміщення">
+              <button type="button" class="secondary" title="Вперед">↑ Вперед</button>
+              <button type="button" class="secondary" title="Назад">↓ Назад</button>
+              <button type="button" class="secondary" title="Ліворуч">← Ліворуч</button>
+              <button type="button" class="secondary" title="Праворуч">→ Праворуч</button>
             </div>
           </div>
           <div class="console-button-group">
