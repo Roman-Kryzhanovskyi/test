@@ -203,9 +203,6 @@ uint32_t grbl_get_param(const char *key, uint32_t default_value);
  */
 float grbl_get_setting(uint16_t id);
 
-/* Read the compile-time machine default, ignoring the current value. */
-float grbl_get_default_setting(uint16_t id);
-
 /* Enumerate compile-time machine defaults. */
 esp_err_t grbl_get_setting_default_by_index(size_t index, uint16_t *id, float *value);
 
