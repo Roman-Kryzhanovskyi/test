@@ -22,7 +22,7 @@
       margin-bottom: 6px;
     }
 
-    .grbl-field input {
+    .grbl-field select {
       width: 100%;
       max-width: 260px;
       min-height: 40px;
@@ -156,13 +156,15 @@
 
           <div class="grbl-field">
             <label for="grbl-baudrate">Швидкість UART (baud)</label>
-            <input
-              type="number"
-              id="grbl-baudrate"
-              min="9600"
-              max="250000"
-              step="1"
-              value="115200">
+            <select id="grbl-baudrate">
+            <option value="9600">9600</option>
+            <option value="19200">19200</option>
+            <option value="38400">38400</option>
+            <option value="57600">57600</option>
+            <option value="115200" selected>115200</option>
+            <option value="230400">230400</option>
+            <option value="250000">250000</option>
+            </select>
           </div>
 
           <div class="buttons" style="margin-top:0">
