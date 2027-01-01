@@ -295,7 +295,7 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
 
     char json[96];
     snprintf(json, sizeof(json),
-             "{\\"status\\":\\"connected\\",\\"session\\":%lu}",
+             "{\"status\":\"connected\",\"session\":%lu}",
              (unsigned long)s_session_id);
 
     xSemaphoreGive(s_mutex);
