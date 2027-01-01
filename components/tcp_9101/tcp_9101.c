@@ -40,7 +40,9 @@ static bool is_realtime_byte(uint8_t byte)
 {
     return byte == 0x18 || byte == '?' || byte == '!' || byte == '~' ||
            byte == 0x84 || byte == 0x85 ||
-           (byte >= 0x90 && byte <= 0x9A);
+           (byte >= 0x90 && byte <= 0x97) ||
+           (byte >= 0x99 && byte <= 0x9E) ||
+           byte == 0xA0 || byte == 0xA1;
 }
 
 static void grbl_response_callback(const char *line, void *context)
@@ -154,6 +156,15 @@ static void serve_client(int sock)
                     if (is_realtime_byte(ch)) {
                         if (grbl_send_data(GRBL_OWNER_TCP_9101, &ch, 1) != ESP_OK) {
                             failed = true;
+                        } else if (ch == 0x18) {
+                            /*
+                             * Soft reset discards the controller's pending
+                             * parser work. Drop stale ACK state and queued lines.
+                             */
+                            command_in_flight = false;
+                            line_length = 0;
+                            xQueueReset(commands);
+                            xQueueReset(responses);
                         }
                         continue;
                     }
@@ -165,7 +176,22 @@ static void serve_client(int sock)
                             memcpy(cmd.line, line, line_length);
                             cmd.line[line_length] = '\n';
                             cmd.line[line_length + 1] = '\0';
-                            if (xQueueSend(commands, &cmd, 0) != pdTRUE) {
+                            /*
+                             * Preserve byte-stream order: dispatch the first
+                             * complete command immediately before processing
+                             * later realtime bytes from this same TCP packet.
+                             */
+                            if (!command_in_flight &&
+                                uxQueueMessagesWaiting(commands) == 0) {
+                                size_t command_length = strlen(cmd.line);
+                                if (grbl_send_data(GRBL_OWNER_TCP_9101,
+                                                   (const uint8_t *)cmd.line,
+                                                   command_length) != ESP_OK) {
+                                    failed = true;
+                                } else {
+                                    command_in_flight = true;
+                                }
+                            } else if (xQueueSend(commands, &cmd, 0) != pdTRUE) {
                                 ESP_LOGE(TAG, "Command queue overflow");
                                 failed = true;
                             }
