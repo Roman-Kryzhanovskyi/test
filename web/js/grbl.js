@@ -490,6 +490,7 @@
     async function connect() {
         if (busy || connected) return;
 
+        setStatus(false, "Підключення...");
         setBusy(true);
 
         try {
