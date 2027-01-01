@@ -689,6 +689,7 @@
         if (busy) return;
         clearSettings();
         Object.entries(defaultSettings).forEach(([id, value]) => addSetting(Number(id), String(value)));
+        updateControls();
     }
 
     async function saveControllerSettings() {
