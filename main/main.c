@@ -292,15 +292,6 @@ static esp_err_t start_network_services(void)
         return err;
     }
 
-    err = grbl_init();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Помилка ініціалізації GRBL: %s", esp_err_to_name(err));
-        // printer_stop();
-        // httpd_stop(s_http_server);
-        // s_http_server = NULL;
-        return err;
-    }
-
     s_services_started = true;
     ESP_LOGI(TAG, "Мережеві сервіси запущено");
     return ESP_OK;
@@ -413,6 +404,13 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+
+    /* GRBL Manager and UART1 are initialized independently of networking. */
+    err = grbl_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Помилка ініціалізації GRBL: %s", esp_err_to_name(err));
+        ESP_ERROR_CHECK(err);
+    }
 
     ESP_ERROR_CHECK(init_littlefs());
     ESP_ERROR_CHECK(esp_netif_init());
