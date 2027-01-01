@@ -290,7 +290,7 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
     /* Acquire GRBL and configure UART speed atomically. */
 
     esp_err_t err = grbl_open_with_speed(
-        GRBL_OWNER_WEB,
+        GRBL_OWNER_WEB_SETTINGS,
         baudrate,
         0
     );
@@ -308,14 +308,14 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
     xQueueReset(s_response_queue);
 
     err = grbl_set_callback(
-        GRBL_OWNER_WEB,
+        GRBL_OWNER_WEB_SETTINGS,
         grbl_web_rx_callback,
         NULL
     );
 
     if (err != ESP_OK) {
 
-        grbl_close(GRBL_OWNER_WEB);
+        grbl_close(GRBL_OWNER_WEB_SETTINGS);
 
         xSemaphoreGive(s_mutex);
 
@@ -522,7 +522,7 @@ static esp_err_t grbl_web_send_handler(httpd_req_t *req)
     xQueueReset(s_response_queue);
 
     esp_err_t send_err = grbl_send(
-        GRBL_OWNER_WEB,
+        GRBL_OWNER_WEB_SETTINGS,
         command_buffer
     );
 
@@ -611,7 +611,7 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
      */
 
     esp_err_t err = grbl_set_callback(
-        GRBL_OWNER_WEB,
+        GRBL_OWNER_WEB_SETTINGS,
         NULL,
         NULL
     );
@@ -627,7 +627,7 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
         );
     }
 
-    err = grbl_close(GRBL_OWNER_WEB);
+    err = grbl_close(GRBL_OWNER_WEB_SETTINGS);
 
     if (err != ESP_OK) {
 
@@ -636,7 +636,7 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
          */
 
         grbl_set_callback(
-            GRBL_OWNER_WEB,
+            GRBL_OWNER_WEB_SETTINGS,
             grbl_web_rx_callback,
             NULL
         );
