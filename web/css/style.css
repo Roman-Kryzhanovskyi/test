@@ -408,3 +408,62 @@ button.secondary {
     .topbar { padding: 0 12px; }
     .top-status { gap: 8px; }
 }
+
+/* Панель прошивки на головній сторінці */
+.firmware-card { grid-column: 1 / -1; }
+
+.firmware-file-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0 16px;
+    border-bottom: 1px solid var(--border);
+}
+
+.firmware-file-info {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.firmware-file-info strong {
+    overflow-wrap: anywhere;
+    font-size: 13px;
+}
+
+.firmware-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+button.danger {
+    background: #fce8e6;
+    color: #b42318;
+}
+
+button:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
+.firmware-progress { margin-top: 16px; }
+.firmware-progress .progress { margin: 0 0 8px; }
+.firmware-status {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+@media (max-width: 600px) {
+    .firmware-file-row {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .firmware-file-row button { width: 100%; }
+    .firmware-actions { flex-direction: column; }
+    .firmware-actions button { width: 100%; }
+}
