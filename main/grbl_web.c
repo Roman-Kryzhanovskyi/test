@@ -214,14 +214,37 @@ static esp_err_t grbl_web_wait_response(cJSON *lines)
  * then send $X and wait for its acknowledgement.
  * --------------------------------------------------------- */
 
-#define GRBL_WEB_RESET_SETTLE_MS  2000
-#define GRBL_WEB_UNLOCK_SETTLE_MS 500
+#define GRBL_WEB_RESET_SETTLE_MS  1000
+#define GRBL_WEB_UNLOCK_SETTLE_MS 250
+
+/*
+ * =========================================================
+ * HARDWARE RESET PLACEHOLDER
+ *
+ * Later, when the ESP32 reset wire is connected to the GRBL
+ * controller, insert the GPIO pulse here:
+ *
+ *   gpio_set_level(GRBL_RESET_GPIO, 0);
+ *   vTaskDelay(pdMS_TO_TICKS(GRBL_RESET_PULSE_MS));
+ *   gpio_set_level(GRBL_RESET_GPIO, 1);
+ *
+ * GPIO configuration and active polarity will be added after
+ * the physical pin and reset circuit are chosen.
+ * =========================================================
+ */
+static void grbl_web_hardware_reset_placeholder(void)
+{
+    /* TODO: physical GRBL reset GPIO pulse goes here. */
+}
 
 static esp_err_t grbl_web_reset_unlock(void)
 {
     const uint8_t reset_command = 0x18;
     esp_err_t err;
     cJSON *lines;
+
+    /* Future physical reset pulse; currently a no-op placeholder. */
+    grbl_web_hardware_reset_placeholder();
 
     xQueueReset(s_response_queue);
 
