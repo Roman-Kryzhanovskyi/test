@@ -67,7 +67,6 @@
  * --------------------------------------------------------- */
 
 static const char *TAG = "GRBL";
-static volatile bool s_waiting_response = false;  // прапор готовності до відправки команди
 
 static SemaphoreHandle_t s_access_mutex = NULL;
 
@@ -211,7 +210,6 @@ static void grbl_rx_process_byte(uint8_t byte)
             if (owner > GRBL_OWNER_NONE && owner <= GRBL_OWNER_TCP_9101) {
                 grbl_callback_entry_t *entry = &s_callbacks[owner];
 
-                s_waiting_response = false;
                 if (entry->callback != NULL) {
                     entry->callback(s_rx_line, entry->context);
                 }
@@ -282,7 +280,6 @@ static void grbl_uart_rx_callback(uart1_rx_event_t event,size_t length,void *con
                 entry->callback("error:RX_BUFFER_FULL", entry->context);
             }
         }
-
         break;
 
     case UART1_RX_EVENT_FIFO_OVERFLOW:
@@ -298,21 +295,11 @@ static void grbl_uart_rx_callback(uart1_rx_event_t event,size_t length,void *con
                 entry->callback("error:RX_FIFO_OVERFLOW", entry->context);
             }
         }
-
         break;
 
     default:
         break;
     }
-}
-
-/* ---------------------------------------------------------
- * Response ready check
- * --------------------------------------------------------- */
-
-bool grbl_response_ready(void)
-{
-    return !s_waiting_response;
 }
 
 /* ---------------------------------------------------------
@@ -332,7 +319,8 @@ esp_err_t grbl_init(void)
         return ESP_ERR_NO_MEM;
     }
 
-    esp_err_t err = uart1_init(grbl_nvs_load_u32("baudrate",GRBL_DEFAULT_BAUDRATE));
+    s_baudrate = grbl_nvs_load_u32("baudrate", GRBL_DEFAULT_BAUDRATE);
+    esp_err_t err = uart1_init(s_baudrate);
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "UART initialization failed: %s",esp_err_to_name(err));
@@ -432,7 +420,6 @@ esp_err_t grbl_send(grbl_owner_t owner, const char *data)
         return ESP_ERR_INVALID_STATE;
     }
 
-    s_waiting_response = true;
     return uart1_write((const uint8_t *)data, strlen(data));
 }
 

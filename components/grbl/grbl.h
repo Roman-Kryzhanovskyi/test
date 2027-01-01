@@ -5,7 +5,7 @@
 #define GRBL_H
 
 #include <stdint.h>
-// #include <stddef.h>
+#include <stddef.h>
 #include <stdbool.h>
 
 #include "esp_err.h"
@@ -197,7 +197,5 @@ esp_err_t grbl_set_setting(uint16_t id, float value);
 grbl_status_t grbl_get_status(void);
 
 esp_err_t grbl_send_data(grbl_owner_t owner,const uint8_t *data,size_t length);
-
-bool grbl_response_ready(void);
 
 #endif /* GRBL_H */
