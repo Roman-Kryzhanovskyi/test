@@ -234,11 +234,7 @@ static void grbl_rx_process_byte(uint8_t byte)
  * UART RX callback
  * --------------------------------------------------------- */
 
-static void grbl_uart_rx_callback(
-    uart1_rx_event_t event,
-    size_t length,
-    void *context
-)
+static void grbl_uart_rx_callback(uart1_rx_event_t event,size_t length,void *context)
 {
     uint8_t buffer[128];
     size_t remaining = length;
