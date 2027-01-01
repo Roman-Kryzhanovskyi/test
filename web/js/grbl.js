@@ -279,9 +279,15 @@
      * --------------------------------------------------------- */
 
     function clearSettings() {
-        if (settingsBody) {
-            settingsBody.innerHTML = "";
-        }
+        if (!settingsBody) return;
+
+        settingsBody.innerHTML = `
+            <tr>
+                <td colspan="4" style="text-align:center;color:#8491a3">
+                    Спочатку прочитайте параметри контролера
+                </td>
+            </tr>
+        `;
     }
 
     function addSetting(id, value) {
@@ -451,6 +457,8 @@
 
             setStatus(true, "Підключено");
 
+            clearSettings();
+
             if (firmwareOutput) {
                 firmwareOutput.textContent = "";
             }
@@ -459,12 +467,6 @@
              * Read firmware information.
              */
             await sendCommand("$I");
-
-            /*
-             * Read all controller settings.
-             */
-            clearSettings();
-            await sendCommand("$$");
 
         } catch (error) {
             console.error("GRBL connect:", error);
@@ -511,7 +513,15 @@
                 throw new Error(result.status || "Помилка відключення");
             }
 
-            loadBaudrate();
+            clearSettings();
+
+            if (firmwareOutput) {
+                firmwareOutput.textContent =
+                    "Немає даних. Підключіться до контролера та прочитайте інформацію.";
+            }
+
+            await loadBaudrate();
+
             setStatus(false, "Відключено");
 
         } catch (error) {
