@@ -795,3 +795,50 @@ button:disabled {
         margin-top: 8px;
     }
 }
+
+
+/* Хрестоподібне розташування кнопок ручного переміщення */
+.console-jog-buttons {
+    display: grid;
+    grid-template-columns: minmax(76px, 1fr) minmax(76px, 1fr) minmax(76px, 1fr);
+    grid-template-rows: 34px 34px;
+    gap: 5px;
+    width: min(100%, 300px);
+    margin-top: 7px;
+}
+
+.console-jog-buttons button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    padding: 5px 7px;
+    font-size: 11px;
+}
+
+.console-jog-buttons .jog-left {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+}
+
+.console-jog-buttons .jog-up {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.console-jog-buttons .jog-down {
+    grid-column: 2;
+    grid-row: 2;
+}
+
+.console-jog-buttons .jog-right {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+}
+
+@media (max-width: 700px) {
+    .console-jog-buttons {
+        grid-template-rows: 38px 38px;
+        width: min(100%, 320px);
+    }
+}
