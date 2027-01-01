@@ -33,7 +33,15 @@ typedef struct {
 
 typedef struct {
     QueueHandle_t queue;
+    volatile bool overflow;
 } callback_context_t;
+
+static bool is_realtime_byte(uint8_t byte)
+{
+    return byte == 0x18 || byte == '?' || byte == '!' || byte == '~' ||
+           byte == 0x84 || byte == 0x85 ||
+           (byte >= 0x90 && byte <= 0x9A);
+}
 
 static void grbl_response_callback(const char *line, void *context)
 {
@@ -43,7 +51,9 @@ static void grbl_response_callback(const char *line, void *context)
     grbl_line_t item;
     strlcpy(item.line, line, sizeof(item.line));
     /* Never block the UART RX callback on a slow TCP client. */
-    (void)xQueueSend(ctx->queue, &item, 0);
+    if (xQueueSend(ctx->queue, &item, 0) != pdTRUE) {
+        ctx->overflow = true;
+    }
 }
 
 static bool socket_send_all(int sock, const void *data, size_t length)
@@ -89,7 +99,7 @@ static void serve_client(int sock)
         return;
     }
 
-    callback_context_t callback_context = { .queue = responses };
+    callback_context_t callback_context = { .queue = responses, .overflow = false };
     if (grbl_set_callback(GRBL_OWNER_TCP_9101,
                           grbl_response_callback, &callback_context) != ESP_OK) {
         vQueueDelete(responses);
@@ -138,7 +148,16 @@ static void serve_client(int sock)
                 }
             } else {
                 for (int i = 0; i < count && !failed; ++i) {
-                    char ch = (char)rx[i];
+                    uint8_t ch = rx[i];
+
+                    /* GRBL realtime bytes bypass line buffering and ACK flow control. */
+                    if (is_realtime_byte(ch)) {
+                        if (grbl_send_data(GRBL_OWNER_TCP_9101, &ch, 1) != ESP_OK) {
+                            failed = true;
+                        }
+                        continue;
+                    }
+
                     if (ch == '\r') continue;
                     if (ch == '\n') {
                         if (line_length > 0) {
@@ -153,7 +172,7 @@ static void serve_client(int sock)
                         }
                         line_length = 0;
                     } else if (line_length < TCP_9101_LINE_SIZE - 2) {
-                        line[line_length++] = ch;
+                        line[line_length++] = (char)ch;
                     } else {
                         ESP_LOGE(TAG, "TCP command line too long");
                         failed = true;
@@ -162,8 +181,13 @@ static void serve_client(int sock)
             }
         }
 
+        if (callback_context.overflow) {
+            ESP_LOGE(TAG, "GRBL response queue overflow");
+            failed = true;
+        }
+
         grbl_line_t response;
-        while (xQueueReceive(responses, &response, 0) == pdTRUE) {
+        while (!failed && xQueueReceive(responses, &response, 0) == pdTRUE) {
             if (!acknowledged_mode) {
                 char out[TCP_9101_LINE_SIZE + 2];
                 size_t n = strlen(response.line);
