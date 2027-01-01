@@ -69,7 +69,7 @@ static void tcp_print_server_task(void *argument)
         return;
     }
 
-    ESP_LOGI(TAG, "Сервер RAW-друку TCP/%u очікує завдання...",
+    ESP_LOGI(TAG, "Сервер TCP/%u запущено",
              (unsigned)s_print_port);
 
     for (;;) {

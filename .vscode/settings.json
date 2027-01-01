@@ -1,6 +1,6 @@
 {
     "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
     "idf.flashType": "UART",
-    "idf.currentSetup": "/home/u/.espressif/v4.4.8/esp-idf",
+    "idf.currentSetup": "/home/romik/esp/esp-idf-v4.4.8",
     "idf.port": "/dev/ttyUSB0"
 }

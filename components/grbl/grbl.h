@@ -173,7 +173,7 @@ uint32_t grbl_get_param(const char *key, uint32_t default_value);
  * @param id    Setting ID.
  * @param value Pointer to store the setting value.
  *
- * @return ESP_OK if successful, ESP_FAIL otherwise.    
+ * @return ESP_OK if successful, ESP_FAIL otherwise.
  */
 float grbl_get_setting(uint16_t id);
 
@@ -195,5 +195,7 @@ esp_err_t grbl_set_setting(uint16_t id, float value);
  * @brief Get GRBL Manager status.
  */
 grbl_status_t grbl_get_status(void);
+
+esp_err_t grbl_send_data(grbl_owner_t owner,const uint8_t *data,size_t length);
 
 #endif /* GRBL_H */

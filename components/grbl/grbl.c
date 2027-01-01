@@ -552,3 +552,20 @@ esp_err_t grbl_set_setting(uint16_t id, float value)
 
     return ESP_OK;
 }
+
+esp_err_t grbl_send_data(grbl_owner_t owner,const uint8_t *data,size_t length)
+{
+    if (s_status == GRBL_STATUS_UNINITIALIZED) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (data == NULL || length == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (s_owner != owner || owner == GRBL_OWNER_NONE) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    return uart1_write(data, length);
+}

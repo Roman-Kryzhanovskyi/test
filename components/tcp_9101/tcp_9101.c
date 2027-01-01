@@ -1,3 +1,5 @@
+/* tcp_9101.c TCP 9101 Server */
+
 #include <string.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -7,13 +9,10 @@
 #include "driver/uart.h"
 #include "esp_log.h"
 #include "tcp_9101.h"
+#include "grbl.h"
 
-#define GRBL_UART_NUM      UART_NUM_1
-#define GRBL_TX_PIN        13
-#define GRBL_RX_PIN        14
-// #define GRBL_BAUD_RATE     115200
-#define UART_BUF_SIZE      1024
 #define TCP_PORT_9101      9101
+#define UART_BUF_SIZE      1024
 
 static const char *TAG = "GRBL_BRIDGE";
 
@@ -87,7 +86,7 @@ void tcp_9101_server_task(void *arg) {
 
             // Запитуємо в арбітра право на передачу в UART1
             if (uart_arbiter_acquire(UART_OWNER_TCP_9101)) {
-                uart_write_bytes(GRBL_UART_NUM, (const char *)tcp_buf, len);
+                grbl_send_data(GRBL_OWNER_TCP_9101, tcp_buf, len);
             } else {
                 const char *busy_msg = "error:BUSY (UART locked by another task)\r\n";
                 send(sock, busy_msg, strlen(busy_msg), 0);

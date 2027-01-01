@@ -3,6 +3,7 @@ idf_component_register(
         "tcp_9101.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
+        grbl
         esp_common
         lwip
         log

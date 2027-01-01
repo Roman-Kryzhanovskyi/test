@@ -16,7 +16,7 @@ idf_component_register(
         mdns
         lwip
         joltwallet__littlefs
-        driver
+        json
 )
 
 littlefs_create_partition_image(storage ../web FLASH_IN_PROJECT)

@@ -146,6 +146,19 @@ esp_err_t uart1_init(uint32_t baudrate)
     err = uart_set_pin(UART1_PORT,UART1_TX_PIN,UART1_RX_PIN,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE);
     if (err != ESP_OK) goto error;
 
+    // 3. Налаштування пошуку символу '\n'
+    uart_enable_pattern_det_baud_intr(
+        UART1_PORT,
+        '\n',
+        1,
+        9,
+        0,
+        0
+    );
+
+    // 4. Очищення черги позицій знайдених символів
+    uart_pattern_queue_reset(UART1_PORT, UART1_EVENT_QUEUE_SIZE);
+
     /*
      * RX FIFO threshold.
      * UART_DATA is generated when this threshold
@@ -223,16 +236,19 @@ esp_err_t uart1_set_speed(uint32_t baudrate)
 esp_err_t uart1_write(const uint8_t *data,size_t length)
 {
     if (!s_initialized) {
+        ESP_LOGE(TAG, "Порт не ініціалізовано");
         return ESP_ERR_INVALID_STATE;
     }
 
     if (data == NULL || length == 0) {
+        ESP_LOGE(TAG, "Неприпустимі аргументи для запису в UART1");
         return ESP_ERR_INVALID_ARG;
     }
 
     int written = uart_write_bytes(UART1_PORT,(const char *)data,length);
 
     if (written < 0 || (size_t)written != length) {
+        ESP_LOGE(TAG, "Помилка запису в UART1");
         return ESP_FAIL;
     }
 
@@ -246,30 +262,26 @@ esp_err_t uart1_write(const uint8_t *data,size_t length)
 int uart1_read(uint8_t *buffer, size_t length)
 {
     if (!s_initialized) {
+        ESP_LOGE(TAG, "Порт не ініціалізовано");
         return -1;
     }
 
     if (buffer == NULL || length == 0) {
+        ESP_LOGE(TAG, "Неприпустимі аргументи для читання з UART1");
         return -1;
     }
 
-    return uart_read_bytes(
-        UART1_PORT,
-        buffer,
-        length,
-        0
-    );
+    return uart_read_bytes(UART1_PORT,buffer,length,0);
 }
 
 /* ---------------------------------------------------------
  * RX callback registration
  * --------------------------------------------------------- */
 
-esp_err_t uart1_set_rx_callback(
-    uart1_rx_callback_t callback,
-    void *context)
+esp_err_t uart1_set_rx_callback(uart1_rx_callback_t callback,void *context)
 {
     if (!s_initialized) {
+        ESP_LOGE(TAG, "Порт не ініціалізовано");
         return ESP_ERR_INVALID_STATE;
     }
 

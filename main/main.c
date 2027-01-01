@@ -47,6 +47,8 @@
 #include "grbl.h"
 #include "grbl_web.h"
 
+#include "uart1.h"
+
 static const char *TAG = "HPGL_PLOTTER";
 
 static bool s_sta_ready = false;
@@ -59,6 +61,16 @@ typedef enum {
     NETWORK_LIFECYCLE_START,
     NETWORK_LIFECYCLE_STOP,
 } network_lifecycle_action_t;
+
+/*void uart_test_task(void *arg)
+{
+    static const uint8_t command[] = "$I\r\n";
+
+    while (1) {
+        uart1_write(command, sizeof(command) - 1);
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
+}*/
 
 static const wifi_manager_config_t s_wifi_config = {
     .ap_ssid = WIFI_MANAGER_AP_SSID,
@@ -195,6 +207,7 @@ static esp_err_t start_webserver(void)
     return ESP_OK;
 #else
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.stack_size = 8192;
     config.server_port = HTTP_SERVER_PORT;
     config.max_uri_handlers = HTTP_SERVER_MAX_URI_HANDLERS;
     config.lru_purge_enable = (HTTP_SERVER_LRU_PURGE != 0);
@@ -262,6 +275,7 @@ static esp_err_t start_network_services(void)
         return err;
     }
 
+
     if (!s_http_server) {
         err = start_webserver();
         if (err != ESP_OK) {
@@ -285,7 +299,7 @@ static esp_err_t start_network_services(void)
         // httpd_stop(s_http_server);
         // s_http_server = NULL;
         return err;
-    }   
+    }
 
     s_services_started = true;
     ESP_LOGI(TAG, "Мережеві сервіси запущено");
@@ -416,4 +430,7 @@ void app_main(void)
     ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config, app_wifi_event_callback, NULL));
     while (!s_services_started){};
     print_memory_stats();
+
+    grbl_init();
+    // xTaskCreate(uart_test_task,"uart_test",2048,NULL,5,NULL);
 }

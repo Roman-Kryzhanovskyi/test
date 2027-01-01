@@ -13,15 +13,22 @@
 #include "freertos/semphr.h"
 
 #include "esp_log.h"
+#include "cJSON.h"
 
-#define GRBL_WEB_EVENT_QUEUE_SIZE  16
-#define GRBL_WEB_LINE_SIZE         256
+/* ---------------------------------------------------------
+ * Configuration
+ * --------------------------------------------------------- */
 
-static const char *TAG = "GRBL_WEB";
+#define GRBL_WEB_EVENT_QUEUE_SIZE  64   // максимальна кількість подій у черзі
+#define GRBL_WEB_LINE_SIZE         256  // максимальна довжина рядка події GRBL
+#define GRBL_WEB_COMMAND_SIZE      128  // максимальна довжина команди GRBL
+#define GRBL_WEB_REQUEST_SIZE      256  // максимальна довжина запиту GRBL
 
 /* ---------------------------------------------------------
  * Private data
  * --------------------------------------------------------- */
+
+static const char *TAG = "GRBL_WEB";
 
 typedef struct {
     char line[GRBL_WEB_LINE_SIZE];
@@ -64,6 +71,7 @@ static size_t grbl_web_json_escape(
     }
 
     dest[pos] = '\0';
+
     return pos;
 }
 
@@ -89,11 +97,13 @@ static void grbl_web_rx_callback(const char *line, void *context)
 }
 
 /* ---------------------------------------------------------
- * HTTP: Connect to GRBL
+ * HTTP: Connect
  * --------------------------------------------------------- */
 
 static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
 {
+    ESP_LOGI(TAG, "POST /api/grbl/connect");
+
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
         return ESP_FAIL;
     }
@@ -102,6 +112,8 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
         xSemaphoreGive(s_mutex);
 
         httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+
         return httpd_resp_sendstr(
             req,
             "{\"status\":\"already_connected\"}"
@@ -114,6 +126,8 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
         xSemaphoreGive(s_mutex);
 
         httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+
         return httpd_resp_sendstr(
             req,
             "{\"status\":\"busy\"}"
@@ -128,23 +142,23 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
         NULL
     );
 
-    if (err == ESP_OK) {
-        s_connected = true;
-        err = grbl_send(GRBL_OWNER_WEB, "$I\n");
-    }
-
     if (err != ESP_OK) {
-        s_connected = false;
         grbl_close(GRBL_OWNER_WEB);
-
         xSemaphoreGive(s_mutex);
 
         httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+
+        ESP_LOGE(TAG, "Callback registration failed: %s",
+                 esp_err_to_name(err));
+
         return httpd_resp_sendstr(
             req,
-            "{\"status\":\"communication_error\"}"
+            "{\"status\":\"callback_error\"}"
         );
     }
+
+    s_connected = true;
 
     xSemaphoreGive(s_mutex);
 
@@ -157,11 +171,125 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
 }
 
 /* ---------------------------------------------------------
- * HTTP: Get GRBL events
+ * HTTP: Send command
+ *
+ * Request:
+ * POST /api/grbl/send
+ *
+ * JSON:
+ * {"command":"$$"}
  * --------------------------------------------------------- */
 
-static esp_err_t grbl_web_events_handler(httpd_req_t *req)
+static esp_err_t grbl_web_send_handler(httpd_req_t *req)
 {
+    ESP_LOGI(TAG, "POST /api/grbl/send");
+
+    if (req->content_len == 0 ||
+        req->content_len >= GRBL_WEB_REQUEST_SIZE) {
+
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+
+        return httpd_resp_sendstr(
+            req,
+            "{\"status\":\"invalid_request_size\"}"
+        );
+    }
+
+    char body[GRBL_WEB_REQUEST_SIZE];
+
+    size_t received = 0;
+
+    while (received < req->content_len) {
+        int ret = httpd_req_recv(
+            req,
+            body + received,
+            req->content_len - received
+        );
+
+        if (ret <= 0) {
+            ESP_LOGE(TAG, "Failed to receive request body");
+
+            return ESP_FAIL;
+        }
+
+        received += (size_t)ret;
+    }
+
+    body[received] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+
+    if (root == NULL) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+
+        return httpd_resp_sendstr(
+            req,
+            "{\"status\":\"invalid_json\"}"
+        );
+    }
+
+    cJSON *command_json = cJSON_GetObjectItemCaseSensitive(
+        root,
+        "command"
+    );
+
+    if (!cJSON_IsString(command_json) ||
+        command_json->valuestring == NULL) {
+
+        cJSON_Delete(root);
+
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+
+        return httpd_resp_sendstr(
+            req,
+            "{\"status\":\"missing_command\"}"
+        );
+    }
+
+    const char *command = command_json->valuestring;
+    size_t command_length = strlen(command);
+
+    if (command_length == 0 ||
+        command_length > GRBL_WEB_COMMAND_SIZE) {
+
+        cJSON_Delete(root);
+
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+
+        return httpd_resp_sendstr(
+            req,
+            "{\"status\":\"invalid_command\"}"
+        );
+    }
+
+    /* One HTTP request = one GRBL command. */
+
+    if (strchr(command, '\r') != NULL ||
+        strchr(command, '\n') != NULL) {
+
+        cJSON_Delete(root);
+
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+
+        return httpd_resp_sendstr(
+            req,
+            "{\"status\":\"multiple_commands_not_allowed\"}"
+        );
+    }
+
+    char command_buffer[GRBL_WEB_COMMAND_SIZE + 2];
+
+    memcpy(command_buffer, command, command_length);
+    command_buffer[command_length] = '\n';
+    command_buffer[command_length + 1] = '\0';
+
+    cJSON_Delete(root);
+
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
         return ESP_FAIL;
     }
@@ -170,6 +298,60 @@ static esp_err_t grbl_web_events_handler(httpd_req_t *req)
         xSemaphoreGive(s_mutex);
 
         httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+
+        return httpd_resp_sendstr(
+            req,
+            "{\"status\":\"disconnected\"}"
+        );
+    }
+
+    esp_err_t err = grbl_send(
+        GRBL_OWNER_WEB,
+        command_buffer
+    );
+
+    xSemaphoreGive(s_mutex);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "GRBL command send failed: %s",
+                 esp_err_to_name(err));
+
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+
+        return httpd_resp_sendstr(
+            req,
+            "{\"status\":\"send_error\"}"
+        );
+    }
+
+    httpd_resp_set_type(req, "application/json");
+
+    return httpd_resp_sendstr(
+        req,
+        "{\"status\":\"sent\"}"
+    );
+}
+
+/* ---------------------------------------------------------
+ * HTTP: Get events
+ * --------------------------------------------------------- */
+
+static esp_err_t grbl_web_events_handler(httpd_req_t *req)
+{
+    ESP_LOGD(TAG, "GET /api/grbl/events");
+
+    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        return ESP_FAIL;
+    }
+
+    if (!s_connected) {
+        xSemaphoreGive(s_mutex);
+
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+
         return httpd_resp_sendstr(
             req,
             "{\"status\":\"disconnected\"}"
@@ -198,6 +380,7 @@ static esp_err_t grbl_web_events_handler(httpd_req_t *req)
     bool first = true;
 
     while (xQueueReceive(s_event_queue, &event, 0) == pdTRUE) {
+
         grbl_web_json_escape(
             escaped,
             sizeof(escaped),
@@ -217,7 +400,7 @@ static esp_err_t grbl_web_events_handler(httpd_req_t *req)
             break;
         }
 
-        offset += written;
+        offset += (size_t)written;
         first = false;
     }
 
@@ -233,11 +416,13 @@ static esp_err_t grbl_web_events_handler(httpd_req_t *req)
 }
 
 /* ---------------------------------------------------------
- * HTTP: Disconnect from GRBL
+ * HTTP: Disconnect
  * --------------------------------------------------------- */
 
 static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
 {
+    ESP_LOGI(TAG, "POST /api/grbl/disconnect");
+
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
         return ESP_FAIL;
     }
@@ -246,6 +431,8 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
         xSemaphoreGive(s_mutex);
 
         httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+
         return httpd_resp_sendstr(
             req,
             "{\"status\":\"disconnected\"}"
@@ -258,6 +445,8 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
         xSemaphoreGive(s_mutex);
 
         httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+
         return httpd_resp_sendstr(
             req,
             "{\"status\":\"error\"}"
@@ -284,6 +473,8 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
 
 esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
 {
+    ESP_LOGI(TAG, "Registering GRBL Web HTTP handlers");
+
     if (server == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -309,49 +500,61 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
     }
 
     httpd_uri_t connect_uri = {
-        .uri      = "/api/grbl/connect",
-        .method   = HTTP_POST,
-        .handler  = grbl_web_connect_handler,
+        .uri = "/api/grbl/connect",
+        .method = HTTP_POST,
+        .handler = grbl_web_connect_handler,
         .user_ctx = NULL
     };
 
-    esp_err_t err = httpd_register_uri_handler(
-        server,
-        &connect_uri
-    );
+    esp_err_t err = httpd_register_uri_handler(server, &connect_uri);
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to register connect handler: %s",
+        ESP_LOGE(TAG, "Connect handler registration failed: %s",
+                 esp_err_to_name(err));
+        return err;
+    }
+
+    httpd_uri_t send_uri = {
+        .uri = "/api/grbl/send",
+        .method = HTTP_POST,
+        .handler = grbl_web_send_handler,
+        .user_ctx = NULL
+    };
+
+    err = httpd_register_uri_handler(server, &send_uri);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Send handler registration failed: %s",
                  esp_err_to_name(err));
         return err;
     }
 
     httpd_uri_t events_uri = {
-        .uri      = "/api/grbl/events",
-        .method   = HTTP_GET,
-        .handler  = grbl_web_events_handler,
+        .uri = "/api/grbl/events",
+        .method = HTTP_GET,
+        .handler = grbl_web_events_handler,
         .user_ctx = NULL
     };
 
     err = httpd_register_uri_handler(server, &events_uri);
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to register events handler: %s",
+        ESP_LOGE(TAG, "Events handler registration failed: %s",
                  esp_err_to_name(err));
         return err;
     }
 
     httpd_uri_t disconnect_uri = {
-        .uri      = "/api/grbl/disconnect",
-        .method   = HTTP_POST,
-        .handler  = grbl_web_disconnect_handler,
+        .uri = "/api/grbl/disconnect",
+        .method = HTTP_POST,
+        .handler = grbl_web_disconnect_handler,
         .user_ctx = NULL
     };
 
     err = httpd_register_uri_handler(server, &disconnect_uri);
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to register disconnect handler: %s",
+        ESP_LOGE(TAG, "Disconnect handler registration failed: %s",
                  esp_err_to_name(err));
         return err;
     }
