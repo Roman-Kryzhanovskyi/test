@@ -23,9 +23,12 @@
 
 typedef enum {
     GRBL_OWNER_NONE = 0,
-    GRBL_OWNER_WEB,
+    GRBL_OWNER_WEB_SETTINGS,
+    GRBL_OWNER_WEB_CONSOLE,
+    GRBL_OWNER_WEB_MACROS,
     GRBL_OWNER_TCP_9100,
-    GRBL_OWNER_TCP_9101
+    GRBL_OWNER_TCP_9101,
+    GRBL_OWNER_COUNT
 } grbl_owner_t;
 
 /* ---------------------------------------------------------
@@ -153,6 +156,10 @@ esp_err_t grbl_set_callback(
  * UART speed
  * --------------------------------------------------------- */
 
+/* Change UART speed only while the caller owns GRBL Manager. */
+esp_err_t grbl_set_speed_for_owner(grbl_owner_t owner, uint32_t baudrate);
+
+/* Legacy API: changes speed only while the manager is free. */
 esp_err_t grbl_set_speed(uint32_t baudrate);
 
 uint32_t grbl_get_speed(void);
