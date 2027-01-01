@@ -27,6 +27,17 @@ function updateActionButtonLabel() {
 }
 
 function renderWifiStatus(data) {
+    const topStatus = document.getElementById("network-top-status");
+    if (topStatus) {
+        const active = !!(data && (data.connected || data.ap_enabled));
+        topStatus.lastChild.textContent = data && data.connected
+            ? "Мережа"
+            : (data && data.ap_enabled ? "Точка доступу" : "");
+        const dot = topStatus.querySelector(".dot");
+        if (dot) dot.style.display = active ? "" : "none";
+        topStatus.style.opacity = active ? "1" : "0.45";
+    }
+
     const box = document.getElementById("wifi-status");
     const textElement = document.getElementById("status-text");
     const detailsElement = document.getElementById("status-details");
