@@ -20,15 +20,155 @@
       <a href="console.html" class="active">⌨ Консоль</a>
     </nav>
   </aside>
+
   <main class="main">
     <header class="topbar">
       <div class="topbar-title">Консоль</div>
-    </header>
-    <section class="content">
-      <h2>Консоль принтера</h2>
-      <div class="grid">
-        <div class="card workspace"><div class="card-title">Вивід команд</div></div>
+      <div class="console-header-status">
+        <span class="console-status-indicator"><span class="dot console-dot-idle"></span> Не підключено</span>
       </div>
+    </header>
+
+    <section class="content console-content">
+      <div class="console-toolbar card">
+        <button type="button" class="console-connect-btn">Підключитись</button>
+        <div class="console-connection-state">
+          <span class="dot console-dot-idle"></span>
+          <span>З'єднання відсутнє</span>
+        </div>
+        <label class="console-poll-option">
+          <input type="checkbox">
+          <span>Опитувати кожні 300 мс</span>
+        </label>
+      </div>
+
+      <section class="card console-state-card">
+        <div class="card-title">Стан плотера</div>
+        <div class="console-state-grid">
+          <div class="console-state-item">
+            <span class="muted">Стан</span>
+            <strong class="state-value">—</strong>
+          </div>
+          <div class="console-state-item">
+            <span class="muted">Перо</span>
+            <strong>—</strong>
+          </div>
+          <div class="console-state-item">
+            <span class="muted">Номер пера</span>
+            <strong>—</strong>
+          </div>
+          <div class="console-state-item">
+            <span class="muted">Швидкість</span>
+            <strong>— <small>мм/хв</small></strong>
+          </div>
+          <div class="console-state-item">
+            <span class="muted">Прискорення</span>
+            <strong>— <small>мм/с²</small></strong>
+          </div>
+        </div>
+
+        <div class="console-coordinates">
+          <div class="console-coordinate-group">
+            <div class="console-coordinate-title">Машинні координати (MPos)</div>
+            <div class="console-axis-values">
+              <div><span>X</span><strong>—</strong></div>
+              <div><span>Y</span><strong>—</strong></div>
+              <div><span>Z</span><strong>—</strong></div>
+            </div>
+          </div>
+          <div class="console-coordinate-group">
+            <div class="console-coordinate-title">Фактичні координати (WPos)</div>
+            <div class="console-axis-values">
+              <div><span>X</span><strong>—</strong></div>
+              <div><span>Y</span><strong>—</strong></div>
+              <div><span>Z</span><strong>—</strong></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card console-monitor-card">
+        <div class="console-section-heading">
+          <div class="card-title">Монітор консолі</div>
+          <span class="console-monitor-count">25 рядків</span>
+        </div>
+        <div class="console-monitor" role="log" aria-label="Вивід команд GRBL">
+          <div class="console-placeholder">Очікування підключення до контролера...</div>
+        </div>
+      </section>
+
+      <section class="card console-command-card">
+        <div class="card-title">Команда</div>
+        <div class="console-command-row">
+          <input type="text" list="console-command-history"
+                 placeholder="Введіть команду GRBL..." autocomplete="off">
+          <datalist id="console-command-history">
+            <option value="$I">
+            <option value="$$">
+            <option value="$G">
+            <option value="$H">
+            <option value="?">
+            <option value="!">
+            <option value="~">
+            <option value="Ctrl-X">
+          </datalist>
+          <button type="button">Надіслати</button>
+        </div>
+        <div class="console-command-hint">Історія команд буде доступна після підключення.</div>
+      </section>
+
+      <section class="card console-shortcuts-card">
+        <div class="card-title">Швидкі команди</div>
+        <div class="console-button-groups">
+          <div class="console-button-group">
+            <div class="console-group-title">Стан і налаштування</div>
+            <div class="console-shortcut-buttons">
+              <button type="button" class="secondary">$I · Інформація</button>
+              <button type="button" class="secondary">$$ · Параметри</button>
+              <button type="button" class="secondary">$G · Режими</button>
+              <button type="button" class="secondary">? · Стан</button>
+            </div>
+          </div>
+          <div class="console-button-group">
+            <div class="console-group-title">Керування</div>
+            <div class="console-shortcut-buttons">
+              <button type="button" class="secondary">Пауза · !</button>
+              <button type="button" class="secondary">Продовжити · ~</button>
+              <button type="button" class="secondary">Скидання · Ctrl-X</button>
+              <button type="button" class="secondary">Homing · $H</button>
+            </div>
+          </div>
+          <div class="console-button-group">
+            <div class="console-group-title">Додаткові команди</div>
+            <div class="console-shortcut-buttons">
+              <button type="button" class="secondary">Перо вгору · M5</button>
+              <button type="button" class="secondary">Перо вниз · M3</button>
+              <button type="button" class="secondary">Відкрити GRBL</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card console-file-card">
+        <div class="card-title">Файл керуючої програми</div>
+        <div class="console-file-row">
+          <div class="console-file-picker">
+            <input type="file" accept=".nc,.gcode,.tap,.ngc">
+            <span class="console-file-hint">Формати: .nc, .gcode, .tap, .ngc</span>
+          </div>
+          <div class="console-file-actions">
+            <button type="button" disabled>Завантажити</button>
+            <button type="button" class="secondary" disabled>Запустити</button>
+          </div>
+        </div>
+        <div class="console-file-progress">
+          <div class="progress"><div class="progress-bar"></div></div>
+          <div class="console-file-meta">
+            <span>Файл не вибрано</span>
+            <span>Прогрес: —</span>
+          </div>
+        </div>
+      </section>
     </section>
   </main>
 </div>
