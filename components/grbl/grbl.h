@@ -225,6 +225,10 @@ esp_err_t grbl_set_setting(uint16_t id, float value);
  */
 grbl_status_t grbl_get_status(void);
 
+/* Physical controller status from the response to $I. */
+bool grbl_is_connected(void);
+const char *grbl_get_firmware_version(void);
+
 esp_err_t grbl_send_data(grbl_owner_t owner,const uint8_t *data,size_t length);
 
 #endif /* GRBL_H */
