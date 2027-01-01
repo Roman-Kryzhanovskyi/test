@@ -256,6 +256,23 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "POST /api/grbl/connect");
 
+    /* Consume the small JSON body sent by the common browser POST helper. */
+    if (req->content_len > 0) {
+        char discard[16];
+        size_t received = 0;
+
+        if (req->content_len >= sizeof(discard)) {
+            return grbl_web_send_error(req, "400 Bad Request", "invalid_request_size");
+        }
+
+        while (received < req->content_len) {
+            int ret = httpd_req_recv(req, discard + received,
+                                     req->content_len - received);
+            if (ret <= 0) return ESP_FAIL;
+            received += (size_t)ret;
+        }
+    }
+
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
         return ESP_FAIL;
     }
