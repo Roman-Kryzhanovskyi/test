@@ -760,7 +760,7 @@ static esp_err_t grbl_web_speed_post_handler(httpd_req_t *req)
     }
 
     char json[64];
-    snprintf(json, sizeof(json), "{\\"status\\":\\"ok\\",\\"baudrate\\":%lu}",
+    snprintf(json, sizeof(json), "{\"status\":\"ok\",\"baudrate\":%lu}",
              (unsigned long)grbl_get_speed());
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
@@ -860,8 +860,8 @@ static esp_err_t grbl_web_options_post_handler(httpd_req_t *req)
     return httpd_resp_sendstr(
         req,
         enabled
-            ? "{\\"status\\":\\"ok\\",\\"discard_responses\\":true}"
-            : "{\\"status\\":\\"ok\\",\\"discard_responses\\":false}"
+        ? "{\"status\":\"ok\",\"discard_responses\":true}"
+        : "{\"status\":\"ok\",\"discard_responses\":false}"
     );
 }
 
