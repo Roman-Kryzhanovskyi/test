@@ -6,8 +6,14 @@
 
     const API = "/api/grbl";
 
+    /* ---------------------------------------------------------
+     * DOM
+     * --------------------------------------------------------- */
+
     const statusDot = document.getElementById("grbl-status-dot");
     const statusText = document.getElementById("grbl-status-text");
+
+    const baudrateInput = document.getElementById("grbl-baudrate");
 
     const connectButton = document.getElementById("btn-grbl-connect");
     const disconnectButton = document.getElementById("btn-grbl-disconnect");
@@ -15,12 +21,23 @@
     const firmwareButton = document.getElementById("btn-grbl-read-firmware");
     const controllerButton = document.getElementById("btn-grbl-read-controller");
 
+    const archiveButton = document.getElementById("btn-grbl-read-archive");
+    const defaultsButton = document.getElementById("btn-grbl-defaults");
+    const saveButton = document.getElementById("btn-grbl-save");
+
     const firmwareOutput = document.getElementById("grbl-firmware");
     const settingsBody = document.getElementById("grbl-settings-body");
 
+    /* ---------------------------------------------------------
+     * State
+     * --------------------------------------------------------- */
+
     let connected = false;
-    let polling = false;
-    let pollTimer = null;
+    let busy = false;
+
+    /* ---------------------------------------------------------
+     * GRBL setting descriptions
+     * --------------------------------------------------------- */
 
     const descriptions = {
         0: "Кроки на міліметр по осі X",
@@ -59,6 +76,10 @@
         132: "Максимальний хід осі Z"
     };
 
+    /* ---------------------------------------------------------
+     * UI state
+     * --------------------------------------------------------- */
+
     function setStatus(isConnected, text) {
         connected = isConnected;
 
@@ -71,14 +92,65 @@
             statusText.textContent = text;
         }
 
+        updateControls();
+    }
+
+    function updateControls() {
         if (connectButton) {
-            connectButton.disabled = isConnected;
+            connectButton.disabled = connected || busy;
         }
 
         if (disconnectButton) {
-            disconnectButton.disabled = !isConnected;
+            disconnectButton.disabled = !connected || busy;
+        }
+
+        if (firmwareButton) {
+            firmwareButton.disabled = !connected || busy;
+        }
+
+        if (controllerButton) {
+            controllerButton.disabled = !connected || busy;
+        }
+
+        if (baudrateInput) {
+            baudrateInput.disabled = connected || busy;
+        }
+
+        /*
+         * Archive/defaults/save are not connected to the backend yet.
+         * They will be enabled after implementing their API endpoints.
+         */
+        if (archiveButton) {
+            archiveButton.disabled = true;
+            archiveButton.title = "API архіву ще не реалізована";
+        }
+
+        if (defaultsButton) {
+            defaultsButton.disabled = true;
+            defaultsButton.title = "Завантаження дефолтів ще не реалізоване";
+        }
+
+        if (saveButton) {
+            saveButton.disabled = true;
+            saveButton.title = "Запис таблиці ще не реалізований";
         }
     }
+
+    function setBusy(value) {
+        busy = value;
+
+        if (statusText && connected) {
+            statusText.textContent = value
+                ? "Обмін з контролером..."
+                : "Підключено";
+        }
+
+        updateControls();
+    }
+
+    /* ---------------------------------------------------------
+     * HTTP API
+     * --------------------------------------------------------- */
 
     async function post(path, data = {}) {
         const response = await fetch(`${API}/${path}`, {
@@ -89,7 +161,13 @@
             body: JSON.stringify(data)
         });
 
-        const result = await response.json();
+        let result;
+
+        try {
+            result = await response.json();
+        } catch {
+            throw new Error(`Некоректна відповідь сервера: HTTP ${response.status}`);
+        }
 
         if (!response.ok) {
             throw new Error(result.status || `HTTP ${response.status}`);
@@ -98,16 +176,20 @@
         return result;
     }
 
-    async function sendCommand(command) {
-        if (!connected) {
-            throw new Error("Контролер не підключений");
-        }
+    /* ---------------------------------------------------------
+     * GRBL response processing
+     * --------------------------------------------------------- */
 
-        return post("send", { command });
+    function clearSettings() {
+        if (settingsBody) {
+            settingsBody.innerHTML = "";
+        }
     }
 
     function addSetting(id, value) {
-        if (!settingsBody) return;
+        if (!settingsBody) {
+            return;
+        }
 
         let row = settingsBody.querySelector(
             `tr[data-setting-id="${id}"]`
@@ -121,8 +203,8 @@
             idCell.textContent = `$${id}`;
 
             const valueCell = document.createElement("td");
-            const input = document.createElement("input");
 
+            const input = document.createElement("input");
             input.type = "number";
             input.step = "any";
             input.className = "grbl-setting-value";
@@ -154,10 +236,16 @@
     function processLine(line) {
         const text = String(line).trim();
 
-        if (!text) return;
+        if (!text) {
+            return;
+        }
 
         console.log("GRBL:", text);
 
+        /*
+         * Controller setting:
+         * $100=250.000
+         */
         const settingMatch = text.match(
             /^\$(\d+)=([-+]?(?:\d+\.?\d*|\.\d+))$/
         );
@@ -167,127 +255,237 @@
                 Number(settingMatch[1]),
                 settingMatch[2]
             );
+
             return;
         }
 
+        /*
+         * Firmware information.
+         */
         if (text.startsWith("[VER:") ||
             text.startsWith("[OPT:")) {
 
             if (firmwareOutput) {
+                if (
+                    firmwareOutput.textContent.startsWith("Немає даних") ||
+                    firmwareOutput.textContent.startsWith("Помилка")
+                ) {
+                    firmwareOutput.textContent = "";
+                }
+
                 firmwareOutput.textContent += text + "\n";
             }
+
+            return;
         }
 
+        /*
+         * GRBL errors and alarms.
+         */
         if (text.startsWith("ALARM:") ||
             text.startsWith("error:")) {
+
             console.warn("GRBL повідомлення:", text);
         }
     }
 
-    async function pollEvents() {
-        if (!connected || polling) return;
-
-        polling = true;
-
-        try {
-            const response = await fetch(`${API}/events`);
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.status || "Помилка читання подій");
-            }
-
-            if (Array.isArray(result.events)) {
-                result.events.forEach(processLine);
-            }
-        } catch (error) {
-            console.error("GRBL events:", error);
-        } finally {
-            polling = false;
+    function processResponse(result) {
+        if (!result || !Array.isArray(result.lines)) {
+            throw new Error("Відповідь GRBL не містить масиву lines");
         }
-    }
 
-    function startPolling() {
-        stopPolling();
+        result.lines.forEach(processLine);
 
-        pollTimer = setInterval(pollEvents, 200);
-    }
+        if (result.status !== "ok") {
+            const details = result.lines.join("\n");
 
-    function stopPolling() {
-        if (pollTimer !== null) {
-            clearInterval(pollTimer);
-            pollTimer = null;
+            throw new Error(
+                details
+                    ? `${result.status}\n${details}`
+                    : result.status
+            );
         }
+
+        return result.lines;
     }
+
+    /* ---------------------------------------------------------
+     * Send one command and wait for its complete response
+     * --------------------------------------------------------- */
+
+    async function sendCommand(command) {
+        if (!connected) {
+            throw new Error("Контролер не підключений");
+        }
+
+        const result = await post("send", { command });
+
+        return processResponse(result);
+    }
+
+    /* ---------------------------------------------------------
+     * Connect
+     * --------------------------------------------------------- */
 
     async function connect() {
+        if (busy || connected) {
+            return;
+        }
+
+        setBusy(true);
+
         try {
+            /*
+             * Baudrate is currently configured in firmware.
+             * The input will be connected to its API separately.
+             */
             const result = await post("connect");
 
             if (result.status !== "connected") {
-                throw new Error(result.status);
+                throw new Error(result.status || "Помилка підключення");
             }
 
             setStatus(true, "Підключено");
-            startPolling();
 
             if (firmwareOutput) {
                 firmwareOutput.textContent = "";
             }
 
+            /*
+             * Read firmware information.
+             */
             await sendCommand("$I");
+
+            /*
+             * Read all controller settings.
+             */
+            clearSettings();
             await sendCommand("$$");
 
         } catch (error) {
             console.error("GRBL connect:", error);
+
+            /*
+             * If the connection was opened but the first command failed,
+             * try to release WEB ownership.
+             */
+            if (connected) {
+                try {
+                    await post("disconnect");
+                } catch (disconnectError) {
+                    console.error(
+                        "GRBL disconnect after connect error:",
+                        disconnectError
+                    );
+                }
+            }
+
             setStatus(false, "Помилка підключення");
-            stopPolling();
-            alert(`Не вдалося підключитися до GRBL: ${error.message}`);
+
+            alert(`Не вдалося підключитися до GRBL:\n${error.message}`);
+
+        } finally {
+            setBusy(false);
         }
     }
 
-    async function disconnect() {
-        try {
-            stopPolling();
+    /* ---------------------------------------------------------
+     * Disconnect
+     * --------------------------------------------------------- */
 
-            await post("disconnect");
+    async function disconnect() {
+        if (busy || !connected) {
+            return;
+        }
+
+        setBusy(true);
+
+        try {
+            const result = await post("disconnect");
+
+            if (result.status !== "disconnected") {
+                throw new Error(result.status || "Помилка відключення");
+            }
 
             setStatus(false, "Відключено");
 
         } catch (error) {
             console.error("GRBL disconnect:", error);
-            alert(`Помилка відключення: ${error.message}`);
+
+            alert(`Помилка відключення:\n${error.message}`);
+
+        } finally {
+            setBusy(false);
         }
     }
+
+    /* ---------------------------------------------------------
+     * Read firmware
+     * --------------------------------------------------------- */
 
     async function readFirmware() {
-        if (firmwareOutput) {
-            firmwareOutput.textContent = "";
+        if (busy || !connected) {
+            return;
         }
 
+        setBusy(true);
+
         try {
+            if (firmwareOutput) {
+                firmwareOutput.textContent = "";
+            }
+
             await sendCommand("$I");
+
         } catch (error) {
-            alert(error.message);
+            console.error("GRBL firmware:", error);
+            alert(`Помилка читання інформації:\n${error.message}`);
+
+        } finally {
+            setBusy(false);
         }
     }
+
+    /* ---------------------------------------------------------
+     * Read controller settings
+     * --------------------------------------------------------- */
 
     async function readController() {
-        if (settingsBody) {
-            settingsBody.innerHTML = "";
+        if (busy || !connected) {
+            return;
         }
 
+        setBusy(true);
+
         try {
+            clearSettings();
+
             await sendCommand("$$");
+
         } catch (error) {
-            alert(error.message);
+            console.error("GRBL settings:", error);
+            alert(`Помилка читання параметрів:\n${error.message}`);
+
+        } finally {
+            setBusy(false);
         }
     }
 
+    /* ---------------------------------------------------------
+     * Event handlers
+     * --------------------------------------------------------- */
+
     connectButton?.addEventListener("click", connect);
+
     disconnectButton?.addEventListener("click", disconnect);
+
     firmwareButton?.addEventListener("click", readFirmware);
+
     controllerButton?.addEventListener("click", readController);
+
+    /* ---------------------------------------------------------
+     * Initial state
+     * --------------------------------------------------------- */
 
     setStatus(false, "Відключено");
 })();
