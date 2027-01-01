@@ -24,6 +24,8 @@
 #define GRBL_WEB_COMMAND_SIZE         128
 #define GRBL_WEB_REQUEST_SIZE         256
 #define GRBL_WEB_RESPONSE_TIMEOUT_MS  3000
+#define GRBL_WEB_SESSION_TIMEOUT_MS   20000
+#define GRBL_WEB_WATCHDOG_PERIOD_MS   1000
 
 /* ---------------------------------------------------------
  * Private data
@@ -38,6 +40,56 @@ typedef struct {
 static QueueHandle_t s_response_queue = NULL;
 static SemaphoreHandle_t s_mutex = NULL;
 static bool s_connected = false;
+static uint32_t s_session_id = 0;
+static uint32_t s_next_session_id = 1;
+static TickType_t s_last_activity = 0;
+static TaskHandle_t s_watchdog_task = NULL;
+
+/* ---------------------------------------------------------
+ * WEB session watchdog
+ * --------------------------------------------------------- */
+
+static void grbl_web_watchdog_task(void *arg)
+{
+    (void)arg;
+
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(GRBL_WEB_WATCHDOG_PERIOD_MS));
+
+        if (xSemaphoreTake(s_mutex, 0) != pdTRUE) {
+            continue;
+        }
+
+        if (s_connected &&
+            (TickType_t)(xTaskGetTickCount() - s_last_activity) >=
+                pdMS_TO_TICKS(GRBL_WEB_SESSION_TIMEOUT_MS)) {
+
+            ESP_LOGW(TAG, "WEB GRBL session expired");
+
+            grbl_set_callback(GRBL_OWNER_WEB_SETTINGS, NULL, NULL);
+            grbl_close(GRBL_OWNER_WEB_SETTINGS);
+
+            s_connected = false;
+            s_session_id = 0;
+            s_last_activity = 0;
+            xQueueReset(s_response_queue);
+        }
+
+        xSemaphoreGive(s_mutex);
+    }
+}
+
+/* Extract and validate session token from a JSON object. */
+static bool grbl_web_session_matches(const cJSON *root)
+{
+    const cJSON *session = cJSON_GetObjectItemCaseSensitive(root, "session");
+
+    return cJSON_IsNumber(session) &&
+           session->valuedouble >= 1 &&
+           session->valuedouble <= 4294967295.0 &&
+           session->valuedouble == (double)s_session_id &&
+           s_connected;
+}
 
 /* ---------------------------------------------------------
  * HTTP response helper
@@ -204,105 +256,19 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "POST /api/grbl/connect");
 
-    /* Receive request body. */
-
-    if (req->content_len == 0 ||
-        req->content_len >= GRBL_WEB_REQUEST_SIZE) {
-
-        return grbl_web_send_error(
-            req,
-            "400 Bad Request",
-            "invalid_request_size"
-        );
-    }
-
-    char body[GRBL_WEB_REQUEST_SIZE];
-    size_t received = 0;
-
-    while (received < req->content_len) {
-
-        int ret = httpd_req_recv(
-            req,
-            body + received,
-            req->content_len - received
-        );
-
-        if (ret <= 0) {
-            return ESP_FAIL;
-        }
-
-        received += (size_t)ret;
-    }
-
-    body[received] = '\0';
-
-    /* Parse JSON. */
-
-    cJSON *root = cJSON_Parse(body);
-
-    if (root == NULL) {
-        return grbl_web_send_error(
-            req,
-            "400 Bad Request",
-            "invalid_json"
-        );
-    }
-
-    cJSON *baud_json = cJSON_GetObjectItemCaseSensitive(
-        root,
-        "baudrate"
-    );
-
-    if (!cJSON_IsNumber(baud_json) ||
-        baud_json->valuedouble < 9600 ||
-        baud_json->valuedouble > 250000 ||
-        baud_json->valuedouble != (double)(uint32_t)baud_json->valuedouble) {
-
-        cJSON_Delete(root);
-
-        return grbl_web_send_error(
-            req,
-            "400 Bad Request",
-            "invalid_baudrate"
-        );
-    }
-
-    uint32_t baudrate = (uint32_t)baud_json->valuedouble;
-
-    cJSON_Delete(root);
-
-    /* Serialize connection. */
-
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
         return ESP_FAIL;
     }
 
     if (s_connected) {
         xSemaphoreGive(s_mutex);
-
-        return grbl_web_send_error(
-            req,
-            "409 Conflict",
-            "already_connected"
-        );
+        return grbl_web_send_error(req, "409 Conflict", "already_connected");
     }
 
-    /* Acquire GRBL and configure UART speed atomically. */
-
-    esp_err_t err = grbl_open_with_speed(
-        GRBL_OWNER_WEB_SETTINGS,
-        baudrate,
-        0
-    );
-
+    esp_err_t err = grbl_open(GRBL_OWNER_WEB_SETTINGS, 0);
     if (err != ESP_OK) {
         xSemaphoreGive(s_mutex);
-
-        return grbl_web_send_error(
-            req,
-            "409 Conflict",
-            "busy"
-        );
+        return grbl_web_send_error(req, "409 Conflict", "busy");
     }
 
     xQueueReset(s_response_queue);
@@ -314,34 +280,28 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
     );
 
     if (err != ESP_OK) {
-
         grbl_close(GRBL_OWNER_WEB_SETTINGS);
-
         xSemaphoreGive(s_mutex);
-
-        ESP_LOGE(
-            TAG,
-            "Callback registration failed: %s",
-            esp_err_to_name(err)
-        );
-
-        return grbl_web_send_error(
-            req,
-            "500 Internal Server Error",
-            "callback_error"
-        );
+        return grbl_web_send_error(req, "500 Internal Server Error", "callback_error");
     }
 
+    s_next_session_id++;
+    if (s_next_session_id == 0) {
+        s_next_session_id = 1;
+    }
+    s_session_id = s_next_session_id;
+    s_last_activity = xTaskGetTickCount();
     s_connected = true;
+
+    char json[96];
+    snprintf(json, sizeof(json),
+             "{\\"status\\":\\"connected\\",\\"session\\":%lu}",
+             (unsigned long)s_session_id);
 
     xSemaphoreGive(s_mutex);
 
     httpd_resp_set_type(req, "application/json");
-
-    return httpd_resp_sendstr(
-        req,
-        "{\"status\":\"connected\"}"
-    );
+    return httpd_resp_sendstr(req, json);
 }
 
 /* ---------------------------------------------------------
@@ -436,6 +396,16 @@ static esp_err_t grbl_web_send_handler(httpd_req_t *req)
 
     const char *command = command_json->valuestring;
 
+    cJSON *session_json = cJSON_GetObjectItemCaseSensitive(root, "session");
+    if (!cJSON_IsNumber(session_json) ||
+        session_json->valuedouble < 1 ||
+        session_json->valuedouble > 4294967295.0 ||
+        session_json->valuedouble != (double)(uint32_t)session_json->valuedouble) {
+        cJSON_Delete(root);
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_session");
+    }
+    uint32_t request_session = (uint32_t)session_json->valuedouble;
+
     size_t command_length = strlen(command);
 
     if (command_length == 0 ||
@@ -500,7 +470,7 @@ static esp_err_t grbl_web_send_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    if (!s_connected) {
+    if (!s_connected || request_session != s_session_id) {
 
         xSemaphoreGive(s_mutex);
 
@@ -519,6 +489,7 @@ static esp_err_t grbl_web_send_handler(httpd_req_t *req)
      * the next command.
      */
 
+    s_last_activity = xTaskGetTickCount();
     xQueueReset(s_response_queue);
 
     esp_err_t send_err = grbl_send(
@@ -589,79 +560,101 @@ static esp_err_t grbl_web_send_handler(httpd_req_t *req)
 
 static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
 {
-    ESP_LOGI(TAG, "POST /api/grbl/disconnect");
+    char body[GRBL_WEB_REQUEST_SIZE];
+    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_request_size");
+    }
+
+    size_t received = 0;
+    while (received < req->content_len) {
+        int ret = httpd_req_recv(req, body + received, req->content_len - received);
+        if (ret <= 0) return ESP_FAIL;
+        received += (size_t)ret;
+    }
+    body[received] = '\\0';
+
+    cJSON *root = cJSON_Parse(body);
+    if (root == NULL) {
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_json");
+    }
 
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        cJSON_Delete(root);
         return ESP_FAIL;
     }
 
-    if (!s_connected) {
-
+    if (!grbl_web_session_matches(root)) {
         xSemaphoreGive(s_mutex);
-
-        return grbl_web_send_error(
-            req,
-            "409 Conflict",
-            "disconnected"
-        );
+        cJSON_Delete(root);
+        return grbl_web_send_error(req, "409 Conflict", "stale_session");
     }
 
-    /*
-     * Unregister callback before releasing GRBL ownership.
-     */
+    cJSON_Delete(root);
 
-    esp_err_t err = grbl_set_callback(
-        GRBL_OWNER_WEB_SETTINGS,
-        NULL,
-        NULL
-    );
-
+    grbl_set_callback(GRBL_OWNER_WEB_SETTINGS, NULL, NULL);
+    esp_err_t err = grbl_close(GRBL_OWNER_WEB_SETTINGS);
     if (err != ESP_OK) {
-
         xSemaphoreGive(s_mutex);
-
-        return grbl_web_send_error(
-            req,
-            "500 Internal Server Error",
-            "callback_error"
-        );
-    }
-
-    err = grbl_close(GRBL_OWNER_WEB_SETTINGS);
-
-    if (err != ESP_OK) {
-
-        /*
-         * Restore callback if ownership could not be released.
-         */
-
-        grbl_set_callback(
-            GRBL_OWNER_WEB_SETTINGS,
-            grbl_web_rx_callback,
-            NULL
-        );
-
-        xSemaphoreGive(s_mutex);
-
-        return grbl_web_send_error(
-            req,
-            "500 Internal Server Error",
-            "close_error"
-        );
+        return grbl_web_send_error(req, "500 Internal Server Error", "close_error");
     }
 
     s_connected = false;
-
+    s_session_id = 0;
+    s_last_activity = 0;
     xQueueReset(s_response_queue);
 
     xSemaphoreGive(s_mutex);
 
     httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\\"status\\":\\"disconnected\\"}");
+}
 
-    return httpd_resp_sendstr(
-        req,
-        "{\"status\":\"disconnected\"}"
-    );
+/* ---------------------------------------------------------
+ * HTTP: Session heartbeat
+ *
+ * POST /api/grbl/heartbeat
+ * --------------------------------------------------------- */
+
+static esp_err_t grbl_web_heartbeat_handler(httpd_req_t *req)
+{
+    char body[GRBL_WEB_REQUEST_SIZE];
+    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_request_size");
+    }
+
+    size_t received = 0;
+    while (received < req->content_len) {
+        int ret = httpd_req_recv(req, body + received, req->content_len - received);
+        if (ret <= 0) return ESP_FAIL;
+        received += (size_t)ret;
+    }
+    body[received] = '\\0';
+
+    cJSON *root = cJSON_Parse(body);
+    if (root == NULL) {
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_json");
+    }
+
+    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        cJSON_Delete(root);
+        return ESP_FAIL;
+    }
+
+    bool valid = grbl_web_session_matches(root);
+    cJSON_Delete(root);
+
+    if (valid) {
+        s_last_activity = xTaskGetTickCount();
+    }
+
+    xSemaphoreGive(s_mutex);
+
+    if (!valid) {
+        return grbl_web_send_error(req, "409 Conflict", "stale_session");
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\\"status\\":\\"ok\\"}");
 }
 
 /* ---------------------------------------------------------
@@ -855,6 +848,19 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
         return ESP_ERR_NO_MEM;
     }
 
+    /* Start session watchdog. */
+    if (xTaskCreate(
+            grbl_web_watchdog_task,
+            "grbl_web_watchdog",
+            3072,
+            NULL,
+            5,
+            &s_watchdog_task
+        ) != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create WEB session watchdog");
+        goto registration_error;
+    }
+
     /* Connect handler. */
 
     httpd_uri_t connect_uri = {
@@ -911,6 +917,20 @@ httpd_uri_t js_uri = {
             connect_uri.method
         );
 
+        goto registration_error;
+    }
+
+    /* Heartbeat handler. */
+    httpd_uri_t heartbeat_uri = {
+        .uri = "/api/grbl/heartbeat",
+        .method = HTTP_POST,
+        .handler = grbl_web_heartbeat_handler,
+        .user_ctx = NULL
+    };
+
+    err = httpd_register_uri_handler(server, &heartbeat_uri);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Heartbeat handler registration failed");
         goto registration_error;
     }
 
@@ -1006,6 +1026,11 @@ httpd_uri_t js_uri = {
     return ESP_OK;
 
 registration_error:
+
+    if (s_watchdog_task != NULL) {
+        vTaskDelete(s_watchdog_task);
+        s_watchdog_task = NULL;
+    }
 
     vSemaphoreDelete(s_mutex);
     s_mutex = NULL;
