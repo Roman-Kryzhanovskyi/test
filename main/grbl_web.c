@@ -207,6 +207,66 @@ static esp_err_t grbl_web_wait_response(cJSON *lines)
 }
 
 /* ---------------------------------------------------------
+ * Reset GRBL and unlock the controller.
+ *
+ * Ctrl-X is a realtime byte and must not have a newline.
+ * After reset, wait for the controller startup sequence,
+ * then send $X and wait for its acknowledgement.
+ * --------------------------------------------------------- */
+
+#define GRBL_WEB_RESET_SETTLE_MS  2000
+#define GRBL_WEB_UNLOCK_SETTLE_MS 500
+
+static esp_err_t grbl_web_reset_unlock(void)
+{
+    const uint8_t reset_command = 0x18;
+    esp_err_t err;
+    cJSON *lines;
+
+    xQueueReset(s_response_queue);
+
+    err = grbl_send_data(
+        GRBL_OWNER_WEB_SETTINGS,
+        &reset_command,
+        sizeof(reset_command)
+    );
+
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    /* Allow GRBL to restart and finish its startup banner. */
+    vTaskDelay(pdMS_TO_TICKS(GRBL_WEB_RESET_SETTLE_MS));
+
+    /* Discard startup text; the next transaction is $X. */
+    xQueueReset(s_response_queue);
+
+    err = grbl_send(GRBL_OWNER_WEB_SETTINGS, "$X\n");
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    lines = cJSON_CreateArray();
+    if (lines == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    err = grbl_web_wait_response(lines);
+    cJSON_Delete(lines);
+
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "GRBL unlock failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    /* Give the controller a short idle interval before the next query. */
+    vTaskDelay(pdMS_TO_TICKS(GRBL_WEB_UNLOCK_SETTLE_MS));
+    xQueueReset(s_response_queue);
+
+    return ESP_OK;
+}
+
+/* ---------------------------------------------------------
  * HTTP: GRBL JavaScript resource
  *
  * GET /js/grbl.js
@@ -310,10 +370,19 @@ static esp_err_t grbl_web_connect_handler(httpd_req_t *req)
     s_last_activity = xTaskGetTickCount();
     s_connected = true;
 
-    char json[96];
+    /*
+     * Reset and unlock on every new logical connection.
+     * Keep the session even if the controller does not answer:
+     * the user may need to correct the UART baudrate.
+     */
+    esp_err_t init_err = grbl_web_reset_unlock();
+    s_last_activity = xTaskGetTickCount();
+
+    char json[128];
     snprintf(json, sizeof(json),
-             "{\"status\":\"connected\",\"session\":%lu}",
-             (unsigned long)s_session_id);
+             "{\"status\":\"connected\",\"session\":%lu,\"initialized\":%s}",
+             (unsigned long)s_session_id,
+             init_err == ESP_OK ? "true" : "false");
 
     xSemaphoreGive(s_mutex);
 
@@ -751,6 +820,13 @@ static esp_err_t grbl_web_speed_post_handler(httpd_req_t *req)
 
     s_last_activity = xTaskGetTickCount();
     esp_err_t err = grbl_set_speed_for_owner(GRBL_OWNER_WEB_SETTINGS, baudrate);
+    esp_err_t init_err = ESP_FAIL;
+
+    if (err == ESP_OK) {
+        /* Reset and unlock using the newly applied UART baudrate. */
+        init_err = grbl_web_reset_unlock();
+        s_last_activity = xTaskGetTickCount();
+    }
 
     xSemaphoreGive(s_mutex);
 
@@ -759,9 +835,11 @@ static esp_err_t grbl_web_speed_post_handler(httpd_req_t *req)
         return grbl_web_send_error(req, "400 Bad Request", "apply_speed_failed");
     }
 
-    char json[64];
-    snprintf(json, sizeof(json), "{\"status\":\"ok\",\"baudrate\":%lu}",
-             (unsigned long)grbl_get_speed());
+    char json[96];
+    snprintf(json, sizeof(json),
+             "{\"status\":\"ok\",\"baudrate\":%lu,\"initialized\":%s}",
+             (unsigned long)grbl_get_speed(),
+             init_err == ESP_OK ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
 }
