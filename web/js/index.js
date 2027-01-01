@@ -36,7 +36,6 @@ async function refreshIndexNetworkStatus() {
 refreshIndexNetworkStatus();
 setInterval(refreshIndexNetworkStatus, 5000);
 
-
 let indexGrblStatusTimer = null;
 
 async function refreshIndexGrblStatus() {
@@ -45,17 +44,21 @@ async function refreshIndexGrblStatus() {
     const topElement = document.getElementById("index-grbl-top");
     const topDot = document.getElementById("index-grbl-top-dot");
     const ownerElement = document.getElementById("index-grbl-owner");
+
     try {
         const response = await fetch("/api/grbl/device-status", { cache: "no-store" });
         if (!response.ok) throw new Error("HTTP " + response.status);
+
         const data = await response.json();
         if (ownerElement) ownerElement.textContent = data.owner || (data.busy ? "Зайнятий" : "Вільний");
+
         const connected = data.connected === true;
         if (connectionElement) {
             connectionElement.textContent = connected ? "Підключено" : "Не підключено";
             connectionElement.style.background = connected ? "#e6f7ed" : "#fff4df";
             connectionElement.style.color = connected ? "#23834d" : "#c58b25";
         }
+
         if (versionElement) versionElement.textContent = connected && data.version ? data.version : "Немає даних";
         if (topElement) topElement.lastChild.textContent = "GRBL";
         if (topDot) topDot.style.background = connected ? "#36a269" : "#e6a23c";
@@ -67,6 +70,7 @@ async function refreshIndexGrblStatus() {
         if (topDot) topDot.style.background = "#e6a23c";
     }
 }
+
 refreshIndexGrblStatus();
 indexGrblStatusTimer = setInterval(refreshIndexGrblStatus, 3000);
 
@@ -76,3 +80,26 @@ window.addEventListener("pagehide", () => {
         indexGrblStatusTimer = null;
     }
 });
+
+// Поки OTA не реалізовано, тут доступний лише вибір BIN-файлу.
+const firmwareFileInput = document.getElementById("firmware-file");
+const firmwareFileName = document.getElementById("firmware-file-name");
+const firmwareStatus = document.getElementById("firmware-status");
+
+if (firmwareFileInput) {
+    firmwareFileInput.addEventListener("change", () => {
+        const file = firmwareFileInput.files && firmwareFileInput.files[0];
+
+        if (firmwareFileName) {
+            firmwareFileName.textContent = file
+                ? `${file.name} (${(file.size / 1024).toFixed(1)} КіБ)`
+                : "Файл не вибрано";
+        }
+
+        if (firmwareStatus) {
+            firmwareStatus.textContent = file
+                ? "Файл вибрано. Завантаження стане доступним після реалізації OTA."
+                : "Керування прошивкою буде активовано після реалізації OTA.";
+        }
+    });
+}
