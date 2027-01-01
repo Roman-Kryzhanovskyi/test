@@ -73,6 +73,8 @@ static SemaphoreHandle_t s_access_mutex = NULL;
 static grbl_owner_t s_owner = GRBL_OWNER_NONE;
 static grbl_status_t s_status = GRBL_STATUS_UNINITIALIZED;
 static uint32_t s_baudrate = GRBL_DEFAULT_BAUDRATE;
+static bool s_discard_responses = false;
+
 /*  machine settings */
 static grbl_setting_t s_settings[GRBL_SETTINGS_COUNT] = {
     { 0,   GRBL_DEFAULT_0, 0.0f, false },
@@ -330,6 +332,8 @@ esp_err_t grbl_init(void)
         return err;
     }
 
+    s_discard_responses = grbl_nvs_load_u32("discard_responses", 0) != 0;
+
     err = uart1_set_rx_callback(grbl_uart_rx_callback, NULL);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to register UART RX callback");
@@ -514,6 +518,34 @@ esp_err_t grbl_set_speed(uint32_t baudrate)
 uint32_t grbl_get_speed(void)
 {
     return s_baudrate;
+}
+
+esp_err_t grbl_set_discard_responses(bool enabled)
+{
+    if (s_status == GRBL_STATUS_UNINITIALIZED) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_err_t err = grbl_nvs_save_u32(
+        "discard_responses",
+        enabled ? 1 : 0
+    );
+
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    s_discard_responses = enabled;
+
+    ESP_LOGI(TAG, "Discard controller responses: %s",
+             enabled ? "enabled" : "disabled");
+
+    return ESP_OK;
+}
+
+bool grbl_get_discard_responses(void)
+{
+    return s_discard_responses;
 }
 
 /* ---------------------------------------------------------
