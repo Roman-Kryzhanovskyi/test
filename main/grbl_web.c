@@ -1102,20 +1102,8 @@ static esp_err_t grbl_web_archive_post_handler(httpd_req_t *req)
 }
 
 /* ---------------------------------------------------------
- * Physical GRBL controller status probe
+ * Physical GRBL controller status
  * --------------------------------------------------------- */
-
-static SemaphoreHandle_t s_probe_sem = NULL;
-
-static void grbl_web_probe_rx_callback(const char *line, void *context)
-{
-    (void)context;
-
-    if (line != NULL && strncmp(line, "[VER:", 5) == 0 &&
-        s_probe_sem != NULL) {
-        xSemaphoreGive(s_probe_sem);
-    }
-}
 
 static const char *grbl_web_owner_name(grbl_owner_t owner)
 {
@@ -1131,55 +1119,17 @@ static const char *grbl_web_owner_name(grbl_owner_t owner)
 
 static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
 {
-    bool busy = false;
-    grbl_owner_t reported_owner = GRBL_OWNER_NONE;
-
-    if (xSemaphoreTake(s_mutex, 0) != pdTRUE) {
-        busy = true;
-        reported_owner = grbl_get_owner();
-    } else {
-        if (s_connected) {
-            /* The GRBL settings page currently owns the controller. */
-            busy = true;
-            reported_owner = grbl_get_owner();
-        } else {
-            esp_err_t err = grbl_open(GRBL_OWNER_WEB_SETTINGS, 0);
-            if (err != ESP_OK) {
-                busy = true;
-                reported_owner = grbl_get_owner();
-            } else {
-                xSemaphoreTake(s_probe_sem, 0);
-                grbl_controller_probe_start();
-
-                err = grbl_set_callback(
-                    GRBL_OWNER_WEB_SETTINGS,
-                    grbl_web_probe_rx_callback,
-                    NULL
-                );
-
-                if (err == ESP_OK) {
-                    err = grbl_send(GRBL_OWNER_WEB_SETTINGS, "$I\n");
-                }
-
-                if (err == ESP_OK) {
-                    xSemaphoreTake(s_probe_sem, pdMS_TO_TICKS(500));
-                }
-
-                grbl_set_callback(GRBL_OWNER_WEB_SETTINGS, NULL, NULL);
-                grbl_close(GRBL_OWNER_WEB_SETTINGS);
-            }
-        }
-
-        xSemaphoreGive(s_mutex);
-    }
+    grbl_owner_t owner = grbl_get_owner();
+    bool busy = owner != GRBL_OWNER_NONE;
+    bool connected = grbl_is_connected() || busy;
 
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) return ESP_ERR_NO_MEM;
 
-    cJSON_AddBoolToObject(root, "connected", grbl_is_connected());
+    cJSON_AddBoolToObject(root, "connected", connected);
     cJSON_AddStringToObject(root, "version", grbl_get_firmware_version());
     cJSON_AddBoolToObject(root, "busy", busy);
-    cJSON_AddStringToObject(root, "owner", grbl_web_owner_name(reported_owner));
+    cJSON_AddStringToObject(root, "owner", grbl_web_owner_name(owner));
 
     char *json = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -1229,21 +1179,12 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
         return ESP_ERR_NO_MEM;
     }
 
-    s_probe_sem = xSemaphoreCreateBinary();
-    if (s_probe_sem == NULL) {
-        vQueueDelete(s_response_queue);
-        s_response_queue = NULL;
-        return ESP_ERR_NO_MEM;
-    }
-
     /* Create WEB mutex. */
 
     s_mutex = xSemaphoreCreateMutex();
 
     if (s_mutex == NULL) {
 
-        vSemaphoreDelete(s_probe_sem);
-        s_probe_sem = NULL;
         vQueueDelete(s_response_queue);
         s_response_queue = NULL;
 
@@ -1474,11 +1415,6 @@ registration_error:
 
     vSemaphoreDelete(s_mutex);
     s_mutex = NULL;
-
-    if (s_probe_sem != NULL) {
-        vSemaphoreDelete(s_probe_sem);
-        s_probe_sem = NULL;
-    }
 
     vQueueDelete(s_response_queue);
     s_response_queue = NULL;
