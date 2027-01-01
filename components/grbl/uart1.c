@@ -60,35 +60,33 @@ static void uart1_event_task(void *arg)
 
         switch (event.type) {
 
+            case UART_DATA:
             case UART_PATTERN_DET:
-
+                /* Drain data on both threshold and idle-timeout events. */
                 uart1_notify_owner(
                     UART1_RX_EVENT_LINE,
                     (size_t)event.size
                 );
-
                 break;
 
             case UART_BUFFER_FULL:
-
                 ESP_LOGE(TAG, "UART RX buffer full");
-
+                uart_flush_input(UART1_PORT);
+                xQueueReset(s_event_queue);
                 uart1_notify_owner(
                     UART1_RX_EVENT_BUFFER_FULL,
                     (size_t)event.size
                 );
-
                 break;
 
             case UART_FIFO_OVF:
-
-                ESP_LOGE(TAG, "UART RX FIFO overflow");
-
+                ESP_LOGE(TAG, "UART RX FIFO overflow; flushing RX");
+                uart_flush_input(UART1_PORT);
+                xQueueReset(s_event_queue);
                 uart1_notify_owner(
                     UART1_RX_EVENT_FIFO_OVERFLOW,
                     (size_t)event.size
                 );
-
                 break;
 
             case UART_FRAME_ERR:
@@ -145,19 +143,6 @@ esp_err_t uart1_init(uint32_t baudrate)
     /* GPIO configuration */
     err = uart_set_pin(UART1_PORT,UART1_TX_PIN,UART1_RX_PIN,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE);
     if (err != ESP_OK) goto error;
-
-    // 3. Налаштування пошуку символу '\n'
-    uart_enable_pattern_det_baud_intr(
-        UART1_PORT,
-        '\n',
-        1,
-        9,
-        0,
-        0
-    );
-
-    // 4. Очищення черги позицій знайдених символів
-    uart_pattern_queue_reset(UART1_PORT, UART1_EVENT_QUEUE_SIZE);
 
     /*
      * RX FIFO threshold.
