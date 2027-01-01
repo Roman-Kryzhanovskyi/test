@@ -1102,6 +1102,25 @@ static esp_err_t grbl_web_archive_post_handler(httpd_req_t *req)
 }
 
 /* ---------------------------------------------------------
+ * Physical GRBL controller status
+ * --------------------------------------------------------- */
+static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) return ESP_ERR_NO_MEM;
+    cJSON_AddBoolToObject(root, "connected", grbl_is_connected());
+    cJSON_AddStringToObject(root, "version", grbl_get_firmware_version());
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (json == NULL) return ESP_ERR_NO_MEM;
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_sendstr(req, json);
+    free(json);
+    return err;
+}
+
+/* ---------------------------------------------------------
  * HTTP handlers registration
  * --------------------------------------------------------- */
 
@@ -1116,6 +1135,13 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
     if (s_mutex != NULL || s_response_queue != NULL) {
         return ESP_ERR_INVALID_STATE;
     }
+
+    httpd_uri_t device_status_uri = {
+        .uri = "/api/grbl/device-status", .method = HTTP_GET,
+        .handler = grbl_web_device_status_handler, .user_ctx = NULL
+    };
+    esp_err_t err = httpd_register_uri_handler(server, &device_status_uri);
+    if (err != ESP_OK) return err;
 
     /* Create response queue. */
 
@@ -1145,7 +1171,7 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
         return ESP_ERR_NO_MEM;
     }
 
-    esp_err_t err = ESP_FAIL;
+    err = ESP_FAIL;
 
     /* Start session watchdog. */
     if (xTaskCreate(
