@@ -589,6 +589,131 @@ static esp_err_t grbl_web_disconnect_handler(httpd_req_t *req)
 }
 
 /* ---------------------------------------------------------
+ * HTTP: Controller options
+ *
+ * GET  /api/grbl/options
+ * POST /api/grbl/options
+ * --------------------------------------------------------- */
+
+static esp_err_t grbl_web_options_get_handler(httpd_req_t *req)
+{
+    cJSON *root = cJSON_CreateObject();
+
+    if (root == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    cJSON_AddBoolToObject(
+        root,
+        "discard_responses",
+        grbl_get_discard_responses()
+    );
+
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+
+    if (json == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    httpd_resp_set_type(req, "application/json");
+
+    esp_err_t err = httpd_resp_sendstr(req, json);
+
+    free(json);
+
+    return err;
+}
+
+static esp_err_t grbl_web_options_post_handler(httpd_req_t *req)
+{
+    if (req->content_len == 0 ||
+        req->content_len >= GRBL_WEB_REQUEST_SIZE) {
+
+        return grbl_web_send_error(
+            req,
+            "400 Bad Request",
+            "invalid_request_size"
+        );
+    }
+
+    char body[GRBL_WEB_REQUEST_SIZE];
+
+    size_t received = 0;
+
+    while (received < req->content_len) {
+
+        int ret = httpd_req_recv(
+            req,
+            body + received,
+            req->content_len - received
+        );
+
+        if (ret <= 0) {
+            return ESP_FAIL;
+        }
+
+        received += (size_t)ret;
+    }
+
+    body[received] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+
+    if (root == NULL) {
+        return grbl_web_send_error(
+            req,
+            "400 Bad Request",
+            "invalid_json"
+        );
+    }
+
+    cJSON *discard_json = cJSON_GetObjectItemCaseSensitive(
+        root,
+        "discard_responses"
+    );
+
+    if (!cJSON_IsBool(discard_json)) {
+        cJSON_Delete(root);
+
+        return grbl_web_send_error(
+            req,
+            "400 Bad Request",
+            "invalid_discard_responses"
+        );
+    }
+
+    bool enabled = cJSON_IsTrue(discard_json);
+
+    cJSON_Delete(root);
+
+    esp_err_t err = grbl_set_discard_responses(enabled);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(
+            TAG,
+            "Failed to save controller options: %s",
+            esp_err_to_name(err)
+        );
+
+        return grbl_web_send_error(
+            req,
+            "500 Internal Server Error",
+            "save_error"
+        );
+    }
+
+    httpd_resp_set_type(req, "application/json");
+
+    return httpd_resp_sendstr(
+        req,
+        enabled
+            ? "{\"status\":\"ok\",\"discard_responses\":true}"
+            : "{\"status\":\"ok\",\"discard_responses\":false}"
+    );
+}
+
+/* ---------------------------------------------------------
  * HTTP handlers registration
  * --------------------------------------------------------- */
 
@@ -718,6 +843,45 @@ httpd_uri_t js_uri = {
             server,
             send_uri.uri,
             send_uri.method
+        );
+
+        goto registration_error;
+    }
+
+        /* Controller options: GET */
+
+    httpd_uri_t options_get_uri = {
+        .uri = "/api/grbl/options",
+        .method = HTTP_GET,
+        .handler = grbl_web_options_get_handler,
+        .user_ctx = NULL
+    };
+
+    err = httpd_register_uri_handler(server, &options_get_uri);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Options GET handler registration failed");
+        goto registration_error;
+    }
+
+    /* Controller options: POST */
+
+    httpd_uri_t options_post_uri = {
+        .uri = "/api/grbl/options",
+        .method = HTTP_POST,
+        .handler = grbl_web_options_post_handler,
+        .user_ctx = NULL
+    };
+
+    err = httpd_register_uri_handler(server, &options_post_uri);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Options POST handler registration failed");
+
+        httpd_unregister_uri_handler(
+            server,
+            options_get_uri.uri,
+            options_get_uri.method
         );
 
         goto registration_error;
