@@ -312,6 +312,7 @@ esp_err_t grbl_init(void)
         return ESP_ERR_INVALID_STATE;
     }
 
+    memset(s_callbacks, 0, sizeof(s_callbacks));
     s_access_mutex = xSemaphoreCreateMutex();
 
     if (s_access_mutex == NULL) {
@@ -330,9 +331,12 @@ esp_err_t grbl_init(void)
     }
 
     err = uart1_set_rx_callback(grbl_uart_rx_callback, NULL);
-
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "UART callback registration failed");
+        ESP_LOGE(TAG, "Failed to register UART RX callback");
+
+        vSemaphoreDelete(s_access_mutex);
+        s_access_mutex = NULL;
+
         return err;
     }
 
