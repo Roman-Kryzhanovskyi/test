@@ -13,7 +13,9 @@ async function refreshIndexNetworkStatus() {
         if (wifiElement) {
             wifiElement.textContent = data.connected
                 ? `Підключено: ${data.ssid || "невідома мережа"}`
-                : (data.ap_enabled ? "Тільки точка доступу" : "Не підключено");
+                : (data.ap_enabled
+                    ? "Точка доступу: " + (data.ap_ssid || "активна")
+                    : "Не підключено");
         }
     } catch (error) {
         console.log("Не вдалося отримати стан мережі");
@@ -22,3 +24,32 @@ async function refreshIndexNetworkStatus() {
 
 refreshIndexNetworkStatus();
 setInterval(refreshIndexNetworkStatus, 5000);
+
+
+async function refreshIndexGrblStatus() {
+    const connectionElement = document.getElementById("index-grbl-connection");
+    const versionElement = document.getElementById("index-grbl-version");
+    const topElement = document.getElementById("index-grbl-top");
+    const topDot = document.getElementById("index-grbl-top-dot");
+    try {
+        const response = await fetch("/api/grbl/device-status", { cache: "no-store" });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        const connected = data.connected === true;
+        if (connectionElement) {
+            connectionElement.textContent = connected ? "Підключено" : "Не підключено";
+            connectionElement.style.background = connected ? "#e6f7ed" : "#fff4df";
+            connectionElement.style.color = connected ? "#23834d" : "#c58b25";
+        }
+        if (versionElement) versionElement.textContent = connected && data.version ? data.version : "Немає даних";
+        if (topElement) topElement.lastChild.textContent = connected ? "GRBL: підключено" : "GRBL: не підключено";
+        if (topDot) topDot.style.background = connected ? "#36a269" : "#e6a23c";
+    } catch (error) {
+        if (connectionElement) connectionElement.textContent = "Помилка опитування";
+        if (versionElement) versionElement.textContent = "Немає даних";
+        if (topElement) topElement.lastChild.textContent = "GRBL: немає даних";
+        if (topDot) topDot.style.background = "#e6a23c";
+    }
+}
+refreshIndexGrblStatus();
+setInterval(refreshIndexGrblStatus, 5000);
