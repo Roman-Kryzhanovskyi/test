@@ -26,6 +26,8 @@ refreshIndexNetworkStatus();
 setInterval(refreshIndexNetworkStatus, 5000);
 
 
+let indexGrblStatusTimer = null;
+
 async function refreshIndexGrblStatus() {
     const connectionElement = document.getElementById("index-grbl-connection");
     const versionElement = document.getElementById("index-grbl-version");
@@ -35,6 +37,7 @@ async function refreshIndexGrblStatus() {
         const response = await fetch("/api/grbl/device-status", { cache: "no-store" });
         if (!response.ok) throw new Error("HTTP " + response.status);
         const data = await response.json();
+        if (data.busy) return;
         const connected = data.connected === true;
         if (connectionElement) {
             connectionElement.textContent = connected ? "Підключено" : "Не підключено";
@@ -52,4 +55,11 @@ async function refreshIndexGrblStatus() {
     }
 }
 refreshIndexGrblStatus();
-setInterval(refreshIndexGrblStatus, 5000);
+indexGrblStatusTimer = setInterval(refreshIndexGrblStatus, 1000);
+
+window.addEventListener("pagehide", () => {
+    if (indexGrblStatusTimer !== null) {
+        clearInterval(indexGrblStatusTimer);
+        indexGrblStatusTimer = null;
+    }
+});
