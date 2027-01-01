@@ -332,7 +332,7 @@ esp_err_t grbl_init(void)
         return err;
     }
 
-    s_discard_responses = grbl_nvs_load_u32("discard_responses", 0) != 0;
+    s_discard_responses = grbl_nvs_load_u32("discard_resp", 0) != 0;
 
     err = uart1_set_rx_callback(grbl_uart_rx_callback, NULL);
     if (err != ESP_OK) {
@@ -527,7 +527,7 @@ esp_err_t grbl_set_discard_responses(bool enabled)
     }
 
     esp_err_t err = grbl_nvs_save_u32(
-        "discard_responses",
+        "discard_resp",
         enabled ? 1 : 0
     );
 
