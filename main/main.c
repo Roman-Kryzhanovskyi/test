@@ -12,7 +12,7 @@
 // --- HTTP SERVER ---
 #define HTTP_ENABLE                           1     // 1 - увімкнено, 0 - вимкнено
 #define HTTP_SERVER_PORT                      80
-#define HTTP_SERVER_MAX_URI_HANDLERS          24
+#define HTTP_SERVER_MAX_URI_HANDLERS          40
 #define HTTP_SERVER_LRU_PURGE                 1
 
 /* ========================================================================== */
@@ -428,9 +428,11 @@ void app_main(void)
                                 NULL) == pdPASS ? ESP_OK : ESP_FAIL);
 
     ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config, app_wifi_event_callback, NULL));
-    while (!s_services_started){};
+    while (!s_services_started) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+
     print_memory_stats();
 
-    grbl_init();
     // xTaskCreate(uart_test_task,"uart_test",2048,NULL,5,NULL);
 }
