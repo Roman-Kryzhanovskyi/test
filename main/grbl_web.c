@@ -1142,7 +1142,7 @@ static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
                 );
 
                 if (err == ESP_OK) {
-                    err = grbl_send(GRBL_OWNER_WEB_SETTINGS, "$I\\n");
+                    err = grbl_send(GRBL_OWNER_WEB_SETTINGS, "$I\n");
                 }
 
                 if (err == ESP_OK) {
