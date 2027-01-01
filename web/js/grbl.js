@@ -307,7 +307,20 @@
             if (result.status !== "ok" || Number(result.baudrate) !== baudrate) {
                 throw new Error(result.status || "Помилка застосування швидкості");
             }
-            alert("Швидкість UART застосовано: " + baudrate + " baud");
+
+            if (!result.initialized) {
+                setStatus(true, "Підключено — немає відповіді");
+                alert(
+                    "Швидкість UART змінено, але контролер не підтвердив Reset/$X. " +
+                    "Перевірте вибрану швидкість і з'єднання."
+                );
+                return;
+            }
+
+            setStatus(true, "Підключено");
+            if (firmwareOutput) firmwareOutput.textContent = "";
+            await sendCommand("$I");
+            alert("Швидкість UART застосовано, GRBL перезапущено та розблоковано: " + baudrate + " baud");
         } catch (error) {
             console.error("GRBL speed:", error);
             alert("Не вдалося застосувати швидкість UART:\n" + error.message);
@@ -498,20 +511,17 @@
             }
 
             /*
-             * Acquiring the manager is independent from GRBL hardware
-             * responding at the currently selected UART speed.
-             * Keep the session even if this initial probe times out:
-             * the user must still be able to apply the correct baudrate.
+             * The server has already sent Ctrl-X, waited for startup,
+             * and attempted $X. Query firmware only after successful unlock.
+             * Keep the session on failure so the baudrate can be corrected.
              */
-            try {
+            if (result.initialized) {
                 await sendCommand("$I");
-            } catch (probeError) {
-                console.warn("Initial GRBL probe failed:", probeError);
+            } else {
                 setStatus(true, "Підключено — немає відповіді");
                 alert(
-                    "Доступ до менеджера GRBL отримано, але контролер не відповідає. " +
-                    "Перевірте швидкість UART і натисніть «Застосувати швидкість».\n\n" +
-                    probeError.message
+                    "Менеджер GRBL підключено, але контролер не підтвердив Reset/$X. " +
+                    "Перевірте швидкість UART і натисніть «Застосувати швидкість»."
                 );
             }
 
