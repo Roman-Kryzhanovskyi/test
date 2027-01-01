@@ -6,7 +6,9 @@ async function refreshIndexNetworkStatus() {
 
         const networkLabel = document.querySelector(".top-status .status:first-child");
         if (networkLabel) {
-            networkLabel.lastChild.textContent = data.connected ? "Мережа" : "Точка доступу";
+            networkLabel.lastChild.textContent = data.connected
+                ? "Мережа"
+                : (data.ap_enabled ? "Точка доступу" : "Немає мережі");
         }
 
         if (ipElement) {
