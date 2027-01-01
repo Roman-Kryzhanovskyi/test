@@ -653,12 +653,6 @@ grbl_status_t grbl_get_status(void)
  * Settings
  * --------------------------------------------------------- */
 
-float grbl_get_default_setting(uint16_t id)
-{
-    grbl_setting_t *setting = grbl_find_setting(id);
-    return setting != NULL ? setting->default_value : NAN;
-}
-
 esp_err_t grbl_get_setting_default_by_index(size_t index, uint16_t *id, float *value)
 {
     if (index >= GRBL_SETTINGS_COUNT || id == NULL || value == NULL) {
