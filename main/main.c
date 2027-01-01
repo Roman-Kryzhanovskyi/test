@@ -269,6 +269,12 @@ static esp_err_t start_network_services(void)
         return ESP_ERR_INVALID_STATE;
     }
 
+    esp_err_t err = tcp_9101_start();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "TCP 9101 start: %s", esp_err_to_name(err));
+        return err;
+    }
+
     esp_err_t err = tcp_9100_start(&s_printer_tcp_config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "TCP 9100 start: %s", esp_err_to_name(err));
