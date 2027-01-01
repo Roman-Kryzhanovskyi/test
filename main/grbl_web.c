@@ -1117,9 +1117,22 @@ static void grbl_web_probe_rx_callback(const char *line, void *context)
     }
 }
 
+static const char *grbl_web_owner_name(grbl_owner_t owner)
+{
+    switch (owner) {
+    case GRBL_OWNER_WEB_SETTINGS: return "WEB / GRBL";
+    case GRBL_OWNER_WEB_CONSOLE:  return "WEB / Консоль";
+    case GRBL_OWNER_WEB_MACROS:   return "WEB / Макроси";
+    case GRBL_OWNER_TCP_9100:     return "TCP 9100 / HPGL";
+    case GRBL_OWNER_TCP_9101:     return "TCP 9101 / GRBL";
+    default:                      return "Вільний";
+    }
+}
+
 static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
 {
     bool busy = false;
+    grbl_owner_t reported_owner = GRBL_OWNER_NONE;
 
     if (xSemaphoreTake(s_mutex, 0) != pdTRUE) {
         busy = true;
@@ -1127,10 +1140,12 @@ static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
         if (s_connected) {
             /* The GRBL settings page currently owns the controller. */
             busy = true;
+            reported_owner = grbl_get_owner();
         } else {
             esp_err_t err = grbl_open(GRBL_OWNER_WEB_SETTINGS, 0);
             if (err != ESP_OK) {
                 busy = true;
+                reported_owner = grbl_get_owner();
             } else {
                 xSemaphoreTake(s_probe_sem, 0);
                 grbl_controller_probe_start();
@@ -1163,6 +1178,7 @@ static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(root, "connected", grbl_is_connected());
     cJSON_AddStringToObject(root, "version", grbl_get_firmware_version());
     cJSON_AddBoolToObject(root, "busy", busy);
+    cJSON_AddStringToObject(root, "owner", grbl_web_owner_name(reported_owner));
 
     char *json = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
