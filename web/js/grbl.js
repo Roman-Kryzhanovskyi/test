@@ -176,6 +176,56 @@
         return result;
     }
 
+    async function get(path) {
+        const response = await fetch(`${API}/${path}`);
+
+        let result;
+
+        try {
+            result = await response.json();
+        } catch {
+            throw new Error(`Некоректна відповідь сервера: HTTP ${response.status}`);
+        }
+
+        if (!response.ok) {
+            throw new Error(result.status || `HTTP ${response.status}`);
+        }
+
+        return result;
+    }
+
+    async function loadBaudrate() {
+        if (!baudrateInput) {
+            return;
+        }
+
+        try {
+            const result = await get("speed");
+            const baudrate = Number(result.baudrate);
+
+            if (!Number.isInteger(baudrate) || baudrate < 9600 || baudrate > 250000) {
+                throw new Error("Некоректна швидкість UART");
+            }
+
+            const exists = Array.from(baudrateInput.options)
+                .some(option => Number(option.value) === baudrate);
+
+            // Якщо швидкість нестандартна — додаємо її до списку.
+            if (!exists) {
+                const option = document.createElement("option");
+                option.value = String(baudrate);
+                option.textContent = `${baudrate} (збережена)`;
+                baudrateInput.appendChild(option);
+            }
+
+            baudrateInput.value = String(baudrate);
+
+        } catch (error) {
+            console.error("GRBL baudrate:", error);
+            alert(`Не вдалося прочитати швидкість UART:\n${error.message}`);
+        }
+    }
+
     /* ---------------------------------------------------------
      * GRBL response processing
      * --------------------------------------------------------- */
@@ -339,7 +389,13 @@
              * Baudrate is currently configured in firmware.
              * The input will be connected to its API separately.
              */
-            const result = await post("connect");
+            const baudrate = Number(baudrateInput.value);
+
+            if (!Number.isInteger(baudrate) || baudrate < 9600 || baudrate > 250000) {
+                throw new Error("Некоректна швидкість UART");
+            }
+
+            const result = await post("connect", { baudrate });
 
             if (result.status !== "connected") {
                 throw new Error(result.status || "Помилка підключення");
@@ -407,6 +463,7 @@
                 throw new Error(result.status || "Помилка відключення");
             }
 
+            loadBaudrate();
             setStatus(false, "Відключено");
 
         } catch (error) {
