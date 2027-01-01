@@ -1169,7 +1169,8 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
     char auth_mode[24] = {0};
 
     char escaped_ssid[96];
-    char response[256];
+    char escaped_ap_ssid[96];
+    char response[384];
 
     wifi_config_t sta_config;
 
@@ -1400,26 +1401,33 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
     json_escape_copy(escaped_ssid,
                      sizeof(escaped_ssid),
                      status.ssid);
+    json_escape_copy(escaped_ap_ssid,
+                     sizeof(escaped_ap_ssid),
+                     s_ap_ssid);
 
     if (status.rssi_valid) {
         snprintf(response,
                  sizeof(response),
                  "{\"connected\":%s,\"ssid\":\"%s\","
-                 "\"ip\":\"%s\",\"rssi\":%d,\"ap_enabled\":%s}",
+                 "\"ip\":\"%s\",\"rssi\":%d,\"ap_enabled\":%s,"
+                 "\"ap_ssid\":\"%s\"}",
                  status.sta_connected ? "true" : "false",
                  escaped_ssid,
                  status.ip,
                  status.rssi,
-                 status.ap_active ? "true" : "false");
+                 status.ap_active ? "true" : "false",
+                 escaped_ap_ssid);
     } else {
         snprintf(response,
                  sizeof(response),
                  "{\"connected\":%s,\"ssid\":\"%s\","
-                 "\"ip\":\"%s\",\"rssi\":null,\"ap_enabled\":%s}",
+                 "\"ip\":\"%s\",\"rssi\":null,\"ap_enabled\":%s,"
+                 "\"ap_ssid\":\"%s\"}",
                  status.sta_connected ? "true" : "false",
                  escaped_ssid,
                  status.ip,
-                 status.ap_active ? "true" : "false");
+                 status.ap_active ? "true" : "false",
+                 escaped_ap_ssid);
     }
 
     httpd_resp_set_type(req, "application/json");
