@@ -608,18 +608,36 @@
 
     disconnectButton?.addEventListener("click", disconnect);
 
-    window.addEventListener("pagehide", () => {
+    function releaseSessionOnPageExit() {
         if (sessionId === null) return;
+
         const payload = JSON.stringify({ session: sessionId });
+
         fetch(API + "/disconnect", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: payload,
             keepalive: true
+        }).catch(error => {
+            console.warn("GRBL session release:", error);
         });
+
         stopHeartbeat();
         sessionId = null;
+        setStatus(false, "Відключено");
+    }
+
+    /*
+     * Release the exclusive GRBL resource when this page is hidden
+     * or navigated away. The server watchdog remains the fallback.
+     */
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+            releaseSessionOnPageExit();
+        }
     });
+
+    window.addEventListener("pagehide", releaseSessionOnPageExit);
 
     firmwareButton?.addEventListener("click", readFirmware);
 
