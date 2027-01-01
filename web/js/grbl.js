@@ -14,6 +14,7 @@
     const statusText = document.getElementById("grbl-status-text");
 
     const baudrateInput = document.getElementById("grbl-baudrate");
+    const discardResponsesInput =document.getElementById("grbl-discard-responses");
 
     const connectButton = document.getElementById("btn-grbl-connect");
     const disconnectButton = document.getElementById("btn-grbl-disconnect");
@@ -223,6 +224,53 @@
         } catch (error) {
             console.error("GRBL baudrate:", error);
             alert(`Не вдалося прочитати швидкість UART:\n${error.message}`);
+        }
+    }
+
+    async function loadOptions() {
+        if (!discardResponsesInput) {
+            return;
+        }
+
+        try {
+            const result = await get("options");
+
+            if (typeof result.discard_responses !== "boolean") {
+                throw new Error("Некоректне значення discard_responses");
+            }
+
+            discardResponsesInput.checked = result.discard_responses;
+
+        } catch (error) {
+            console.error("GRBL options:", error);
+            alert(`Не вдалося прочитати налаштування:\n${error.message}`);
+        }
+    }
+
+    async function saveOptions() {
+        if (!discardResponsesInput) {
+            return;
+        }
+
+        const value = discardResponsesInput.checked;
+
+        try {
+            const result = await post("options", {
+                discard_responses: value
+            });
+
+            if (result.status !== "ok" ||
+                result.discard_responses !== value) {
+                throw new Error(result.status || "Помилка збереження");
+            }
+
+        } catch (error) {
+            console.error("GRBL options:", error);
+
+            // Повертаємо попереднє значення з сервера.
+            discardResponsesInput.checked = !value;
+
+            alert(`Не вдалося зберегти налаштування:\n${error.message}`);
         }
     }
 
@@ -532,6 +580,8 @@
      * Event handlers
      * --------------------------------------------------------- */
 
+    discardResponsesInput?.addEventListener("change", saveOptions);
+
     connectButton?.addEventListener("click", connect);
 
     disconnectButton?.addEventListener("click", disconnect);
@@ -544,5 +594,6 @@
      * Initial state
      * --------------------------------------------------------- */
 
+    loadOptions();
     setStatus(false, "Відключено");
 })();
