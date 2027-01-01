@@ -6,10 +6,9 @@
 #include <string.h>
 #include <errno.h>
 
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <lwip/select.h>
+#include <sys/time.h>
+#include <unistd.h>
+#include <lwip/sockets.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
