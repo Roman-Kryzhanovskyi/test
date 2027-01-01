@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <math.h>
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "nvs.h"
 #include "nvs_flash.h"
