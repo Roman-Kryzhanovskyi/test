@@ -119,7 +119,7 @@ typedef struct {
     void *context;
 } grbl_callback_entry_t;
 
-static grbl_callback_entry_t s_callbacks[4];
+static grbl_callback_entry_t s_callbacks[GRBL_OWNER_COUNT];
 
 /* RX line buffer */
 static char s_rx_line[GRBL_RX_LINE_SIZE];
@@ -363,7 +363,7 @@ esp_err_t grbl_open(grbl_owner_t owner, uint32_t timeout_ms)
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (owner <= GRBL_OWNER_NONE || owner > GRBL_OWNER_TCP_9101) {
+    if (owner <= GRBL_OWNER_NONE || owner >= GRBL_OWNER_COUNT) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -394,7 +394,7 @@ esp_err_t grbl_open_with_speed(
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (owner != GRBL_OWNER_WEB || baudrate == 0) {
+    if (owner <= GRBL_OWNER_NONE || owner >= GRBL_OWNER_COUNT || baudrate == 0) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -436,7 +436,8 @@ esp_err_t grbl_open_with_speed(
 
     ESP_LOGI(
         TAG,
-        "Access acquired by WEB, baudrate: %lu",
+        "Access acquired by owner %d, baudrate: %lu",
+        owner,
         (unsigned long)baudrate
     );
 
@@ -504,7 +505,7 @@ esp_err_t grbl_set_callback(
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (owner <= GRBL_OWNER_NONE || owner > GRBL_OWNER_TCP_9101) {
+    if (owner <= GRBL_OWNER_NONE || owner >= GRBL_OWNER_COUNT) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -540,37 +541,69 @@ uint32_t grbl_get_param(const char *key, uint32_t default_value)
  * UART speed
  * --------------------------------------------------------- */
 
-esp_err_t grbl_set_speed(uint32_t baudrate)
+esp_err_t grbl_set_speed_for_owner(grbl_owner_t owner, uint32_t baudrate)
 {
     if (s_status == GRBL_STATUS_UNINITIALIZED) {
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (baudrate == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (s_owner != GRBL_OWNER_NONE) {
+    if (owner <= GRBL_OWNER_NONE || owner >= GRBL_OWNER_COUNT ||
+        s_owner != owner) {
         return ESP_ERR_INVALID_STATE;
     }
 
+    if (baudrate < 9600 || baudrate > 250000) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    uint32_t old_baudrate = s_baudrate;
     esp_err_t err = uart1_set_speed(baudrate);
 
     if (err != ESP_OK) {
         return err;
     }
 
-    s_baudrate = baudrate;
-
     err = grbl_nvs_save_u32("baudrate", baudrate);
-
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "UART speed changed but not saved to NVS");
+        esp_err_t restore_err = uart1_set_speed(old_baudrate);
+        if (restore_err != ESP_OK) {
+            s_status = GRBL_STATUS_ERROR;
+            ESP_LOGE(TAG, "Failed to restore UART speed after NVS error");
+        }
         return err;
     }
 
-    ESP_LOGI(TAG, "UART speed set to %lu", (unsigned long)baudrate);
+    s_baudrate = baudrate;
+    ESP_LOGI(TAG, "UART speed set by owner %d to %lu",
+             owner, (unsigned long)baudrate);
+    return ESP_OK;
+}
 
+esp_err_t grbl_set_speed(uint32_t baudrate)
+{
+    if (s_status == GRBL_STATUS_UNINITIALIZED) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (s_owner != GRBL_OWNER_NONE) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (baudrate < 9600 || baudrate > 250000) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    esp_err_t err = uart1_set_speed(baudrate);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = grbl_nvs_save_u32("baudrate", baudrate);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    s_baudrate = baudrate;
     return ESP_OK;
 }
 
