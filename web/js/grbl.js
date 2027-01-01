@@ -314,16 +314,8 @@
      * GRBL response processing
      * --------------------------------------------------------- */
 
-    const defaultSettings = {
-        0: 10, 1: 25, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0,
-        10: 1, 11: 0.010, 12: 0.002, 13: 0,
-        20: 0, 21: 0, 22: 0, 23: 0, 24: 25, 25: 500,
-        26: 250, 27: 1, 30: 1000, 31: 0, 32: 0,
-        100: 250, 101: 250, 102: 250,
-        110: 500, 111: 500, 112: 500,
-        120: 10, 121: 10, 122: 10,
-        130: 200, 131: 200, 132: 200
-    };
+    // Values are fetched from the firmware's GRBL_DEFAULT_* macros.
+    let defaultSettings = {};
 
     function hasSettings() {
         return !!settingsBody && settingsBody.querySelectorAll("tr[data-setting-id]").length > 0;
@@ -685,11 +677,56 @@
         }
     }
 
-    function loadDefaults() {
+    async function loadDefaults() {
         if (busy) return;
-        clearSettings();
-        Object.entries(defaultSettings).forEach(([id, value]) => addSetting(Number(id), String(value)));
-        updateControls();
+        setBusy(true);
+        try {
+            const result = await get("defaults");
+            if (!Array.isArray(result.settings) || result.settings.length === 0) {
+                throw new Error("Прошивка не повернула початкові параметри");
+            }
+
+            defaultSettings = {};
+            result.settings.forEach(item => {
+                const id = Number(item.id);
+                const value = Number(item.value);
+                if (!Number.isInteger(id) || !Number.isFinite(value)) {
+                    throw new Error("Некоректне початкове значення параметра");
+                }
+                defaultSettings[id] = value;
+            });
+
+            clearSettings();
+            result.settings.forEach(item => addSetting(Number(item.id), String(item.value)));
+        } catch (error) {
+            console.error("GRBL defaults:", error);
+            alert("Не вдалося завантажити дефолтні значення з прошивки:\n" + error.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function loadDefaultReferenceValues() {
+        try {
+            const result = await get("defaults");
+            if (!Array.isArray(result.settings)) throw new Error("Некоректна відповідь defaults");
+            defaultSettings = {};
+            result.settings.forEach(item => {
+                const id = Number(item.id);
+                const value = Number(item.value);
+                if (Number.isInteger(id) && Number.isFinite(value)) defaultSettings[id] = value;
+            });
+
+            // Refresh the default-value column if controller settings are already displayed.
+            settingsBody?.querySelectorAll("tr[data-setting-id]").forEach(row => {
+                const id = Number(row.dataset.settingId);
+                const cell = row.children[2];
+                if (cell) cell.textContent = Object.prototype.hasOwnProperty.call(defaultSettings, id)
+                    ? String(defaultSettings[id]) : "—";
+            });
+        } catch (error) {
+            console.error("GRBL defaults:", error);
+        }
     }
 
     async function saveControllerSettings() {
@@ -767,5 +804,6 @@
 
     loadBaudrate();
     loadOptions();
+    loadDefaultReferenceValues();
     setStatus(false, "Відключено");
 })();
