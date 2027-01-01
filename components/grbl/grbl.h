@@ -5,7 +5,7 @@
 #define GRBL_H
 
 #include <stdint.h>
-#include <stddef.h>
+// #include <stddef.h>
 #include <stdbool.h>
 
 #include "esp_err.h"
@@ -15,6 +15,7 @@
  * --------------------------------------------------------- */
 
 #define GRBL_DEFAULT_BAUDRATE       115200
+#define GRBL_SETTINGS_COUNT         34
 
 /* ---------------------------------------------------------
  * Owner
@@ -38,6 +39,16 @@ typedef enum {
     GRBL_STATUS_ERROR
 } grbl_status_t;
 
+/* ----------------------------------------------------------
+ * PARAMETERS
+ * --------------------------------------------------------- */
+
+typedef struct {
+    uint16_t id;
+    float default_value;
+    float current_value;
+    bool current_valid;
+} grbl_setting_t;
 /* ---------------------------------------------------------
  * RX callback
  * --------------------------------------------------------- */
@@ -130,15 +141,51 @@ esp_err_t grbl_set_callback(
  * UART speed
  * --------------------------------------------------------- */
 
-/**
- * @brief Set UART baudrate.
- */
 esp_err_t grbl_set_speed(uint32_t baudrate);
 
-/**
- * @brief Get current UART baudrate.
- */
 uint32_t grbl_get_speed(void);
+
+/*----------------------------------------------------------
+ * PARAMETERS
+ * --------------------------------------------------------- */
+
+/**
+ * @brief Set a parameter value.
+ *
+ * @param key    Parameter key.
+ * @param value  Parameter value.
+ */
+esp_err_t grbl_set_param(const char *key, uint32_t value);
+
+/**
+ * @brief Get a parameter value.
+ *
+ * @param key          Parameter key.
+ * @param default_value Default value.
+ *
+ * @return Parameter value or default value if not found.
+ */
+uint32_t grbl_get_param(const char *key, uint32_t default_value);
+
+/**
+ * @brief Get a GRBL setting value.
+ *
+ * @param id    Setting ID.
+ * @param value Pointer to store the setting value.
+ *
+ * @return ESP_OK if successful, ESP_FAIL otherwise.    
+ */
+float grbl_get_setting(uint16_t id);
+
+/**
+ * @brief Set a GRBL setting value.
+ *
+ * @param id    Setting ID.
+ * @param value Setting value.
+ *
+ * @return ESP_OK if successful, ESP_FAIL otherwise.
+ */
+esp_err_t grbl_set_setting(uint16_t id, float value);
 
 /* ---------------------------------------------------------
  * Status

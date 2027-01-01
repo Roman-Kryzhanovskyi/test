@@ -5,7 +5,9 @@
 #include "uart1.h"
 
 #include <string.h>
-
+#include <stddef.h>
+#include <stdint.h>
+#include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs.h"
@@ -18,6 +20,47 @@
  * --------------------------------------------------------- */
 
 #define GRBL_RX_LINE_SIZE    256
+#define GRBL_DEFAULT_0       0.0f
+#define GRBL_DEFAULT_1       0.0f
+#define GRBL_DEFAULT_2       0.0f
+#define GRBL_DEFAULT_3       0.0f
+#define GRBL_DEFAULT_4       0.0f
+#define GRBL_DEFAULT_5       0.0f
+#define GRBL_DEFAULT_6       0.0f
+
+#define GRBL_DEFAULT_10      0.0f
+#define GRBL_DEFAULT_11      0.0f
+#define GRBL_DEFAULT_12      0.0f
+#define GRBL_DEFAULT_13      0.0f
+
+#define GRBL_DEFAULT_20      0.0f
+#define GRBL_DEFAULT_21      0.0f
+#define GRBL_DEFAULT_22      0.0f
+#define GRBL_DEFAULT_23      0.0f
+#define GRBL_DEFAULT_24      0.0f
+#define GRBL_DEFAULT_25      0.0f
+#define GRBL_DEFAULT_26      0.0f
+#define GRBL_DEFAULT_27      0.0f
+
+#define GRBL_DEFAULT_30      0.0f
+#define GRBL_DEFAULT_31      0.0f
+#define GRBL_DEFAULT_32      0.0f
+
+#define GRBL_DEFAULT_100     0.0f
+#define GRBL_DEFAULT_101     0.0f
+#define GRBL_DEFAULT_102     0.0f
+
+#define GRBL_DEFAULT_110     0.0f
+#define GRBL_DEFAULT_111     0.0f
+#define GRBL_DEFAULT_112     0.0f
+
+#define GRBL_DEFAULT_120     0.0f
+#define GRBL_DEFAULT_121     0.0f
+#define GRBL_DEFAULT_122     0.0f
+
+#define GRBL_DEFAULT_130     0.0f
+#define GRBL_DEFAULT_131     0.0f
+#define GRBL_DEFAULT_132     0.0f
 
 /* ---------------------------------------------------------
  * Private variables
@@ -29,8 +72,44 @@ static SemaphoreHandle_t s_access_mutex = NULL;
 
 static grbl_owner_t s_owner = GRBL_OWNER_NONE;
 static grbl_status_t s_status = GRBL_STATUS_UNINITIALIZED;
-
 static uint32_t s_baudrate = GRBL_DEFAULT_BAUDRATE;
+/*  machine settings */
+static grbl_setting_t s_settings[GRBL_SETTINGS_COUNT] = {
+    { 0,   GRBL_DEFAULT_0, 0.0f, false },
+    { 1,   GRBL_DEFAULT_1, 0.0f, false },
+    { 2,   GRBL_DEFAULT_2, 0.0f, false },
+    { 3,   GRBL_DEFAULT_3, 0.0f, false },
+    { 4,   GRBL_DEFAULT_4, 0.0f, false },
+    { 5,   GRBL_DEFAULT_5, 0.0f, false },
+    { 6,   GRBL_DEFAULT_6, 0.0f, false },
+    { 10,  GRBL_DEFAULT_10, 0.0f, false },
+    { 11,  GRBL_DEFAULT_11, 0.0f, false },
+    { 12,  GRBL_DEFAULT_12, 0.0f, false },
+    { 13,  GRBL_DEFAULT_13, 0.0f, false },
+    { 20,  GRBL_DEFAULT_20, 0.0f, false },
+    { 21,  GRBL_DEFAULT_21, 0.0f, false },
+    { 22,  GRBL_DEFAULT_22, 0.0f, false },
+    { 23,  GRBL_DEFAULT_23, 0.0f, false },
+    { 24,  GRBL_DEFAULT_24, 0.0f, false },
+    { 25,  GRBL_DEFAULT_25, 0.0f, false },
+    { 26,  GRBL_DEFAULT_26, 0.0f, false },
+    { 27,  GRBL_DEFAULT_27, 0.0f, false },
+    { 30,  GRBL_DEFAULT_30, 0.0f, false },
+    { 31,  GRBL_DEFAULT_31, 0.0f, false },
+    { 32,  GRBL_DEFAULT_32, 0.0f, false },
+    { 100,  GRBL_DEFAULT_100, 0.0f, false },
+    { 101,  GRBL_DEFAULT_101, 0.0f, false },
+    { 102,  GRBL_DEFAULT_102, 0.0f, false },
+    { 110,  GRBL_DEFAULT_110, 0.0f, false },
+    { 111,  GRBL_DEFAULT_111, 0.0f, false },
+    { 112,  GRBL_DEFAULT_112, 0.0f, false },
+    { 120,  GRBL_DEFAULT_120, 0.0f, false },
+    { 121,  GRBL_DEFAULT_121, 0.0f, false },
+    { 122,  GRBL_DEFAULT_122, 0.0f, false },
+    { 130,  GRBL_DEFAULT_130, 0.0f, false },
+    { 131,  GRBL_DEFAULT_131, 0.0f, false },
+    { 132,  GRBL_DEFAULT_132, 0.0f, false }
+};
 
 /* RX callbacks for each owner */
 typedef struct {
@@ -48,24 +127,72 @@ static size_t s_rx_line_length = 0;
  * Private functions
  * --------------------------------------------------------- */
 
- static uint32_t grbl_load_baudrate(void)
+ static grbl_setting_t *grbl_find_setting(uint16_t id)
 {
-    nvs_handle_t handle;
-    uint32_t baudrate = GRBL_DEFAULT_BAUDRATE;
-
-    if (nvs_open("grbl", NVS_READONLY, &handle) != ESP_OK) {
-        return baudrate;
+    for (size_t i = 0; i < GRBL_SETTINGS_COUNT; i++) {
+        if (s_settings[i].id == id) {
+            return &s_settings[i];
+        }
     }
 
-    esp_err_t err = nvs_get_u32(handle, "baudrate", &baudrate);
+    return NULL;
+}
+
+ static esp_err_t grbl_nvs_save_u32(const char *key,uint32_t value)
+ {
+    if (key == NULL || key[0] == '\0' || strlen(key) > 15) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    nvs_handle_t handle;
+    esp_err_t err;
+
+    err = nvs_open("grbl", NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS open failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    err = nvs_set_u32(handle, key, value);
+
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
 
     nvs_close(handle);
 
-    if (err != ESP_OK || baudrate == 0) {
-        baudrate = GRBL_DEFAULT_BAUDRATE;
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS save failed: %s", esp_err_to_name(err));
     }
 
-    return baudrate;
+    return err;
+}
+
+static uint32_t grbl_nvs_load_u32(const char *key,uint32_t default_value)
+{
+    nvs_handle_t handle;
+    uint32_t value = default_value;
+
+    esp_err_t err = nvs_open("grbl", NVS_READONLY, &handle);
+
+    if (err != ESP_OK) {
+        return default_value;
+    }
+
+    err = nvs_get_u32(handle, key, &value);
+
+    nvs_close(handle);
+
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        return default_value;
+    }
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS read failed: %s", esp_err_to_name(err));
+        return default_value;
+    }
+
+    return value;
 }
 
 static void grbl_rx_process_byte(uint8_t byte)
@@ -198,11 +325,10 @@ esp_err_t grbl_init(void)
         return ESP_ERR_NO_MEM;
     }
 
-    esp_err_t err = uart1_init(grbl_load_baudrate());
+    esp_err_t err = uart1_init(grbl_nvs_load_u32("baudrate",GRBL_DEFAULT_BAUDRATE));
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "UART initialization failed: %s",
-                 esp_err_to_name(err));
+        ESP_LOGE(TAG, "UART initialization failed: %s",esp_err_to_name(err));
         vSemaphoreDelete(s_access_mutex);
         s_access_mutex = NULL;
         return err;
@@ -216,7 +342,6 @@ esp_err_t grbl_init(void)
     }
 
     s_owner = GRBL_OWNER_NONE;
-    s_baudrate = GRBL_DEFAULT_BAUDRATE;
     s_rx_line_length = 0;
     s_status = GRBL_STATUS_IDLE;
 
@@ -328,6 +453,28 @@ esp_err_t grbl_set_callback(
 }
 
 /* ---------------------------------------------------------
+ * NVS parameters
+ * --------------------------------------------------------- */
+
+esp_err_t grbl_set_param(const char *key, uint32_t value)
+{
+    if (s_status == GRBL_STATUS_UNINITIALIZED) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (s_owner != GRBL_OWNER_NONE) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    return grbl_nvs_save_u32(key, value);
+}
+
+uint32_t grbl_get_param(const char *key, uint32_t default_value)
+{
+    return grbl_nvs_load_u32(key, default_value);
+}
+
+/* ---------------------------------------------------------
  * UART speed
  * --------------------------------------------------------- */
 
@@ -347,12 +494,22 @@ esp_err_t grbl_set_speed(uint32_t baudrate)
 
     esp_err_t err = uart1_set_speed(baudrate);
 
-    if (err == ESP_OK) {
-        s_baudrate = baudrate;
-        ESP_LOGI(TAG, "UART speed changed to %lu", (unsigned long)baudrate);
+    if (err != ESP_OK) {
+        return err;
     }
 
-    return err;
+    s_baudrate = baudrate;
+
+    err = grbl_nvs_save_u32("baudrate", baudrate);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "UART speed changed but not saved to NVS");
+        return err;
+    }
+
+    ESP_LOGI(TAG, "UART speed set to %lu", (unsigned long)baudrate);
+
+    return ESP_OK;
 }
 
 uint32_t grbl_get_speed(void)
@@ -367,4 +524,35 @@ uint32_t grbl_get_speed(void)
 grbl_status_t grbl_get_status(void)
 {
     return s_status;
+}
+
+/* ---------------------------------------------------------
+ * Settings
+ * --------------------------------------------------------- */
+
+ float grbl_get_setting(uint16_t id)
+{
+    grbl_setting_t *setting = grbl_find_setting(id);
+
+    if (setting == NULL) {
+        return NAN;
+    }
+
+    return setting->current_valid
+         ? setting->current_value
+         : setting->default_value;
+}
+
+esp_err_t grbl_set_setting(uint16_t id, float value)
+{
+    grbl_setting_t *setting = grbl_find_setting(id);
+
+    if (setting == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    setting->current_value = value;
+    setting->current_valid = true;
+
+    return ESP_OK;
 }
