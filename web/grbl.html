@@ -201,16 +201,10 @@
         <div class="card-title">Інформація про прошивку</div>
 
         <div class="grbl-firmware" id="grbl-firmware">
-          Немає даних. Підключіться до контролера та прочитайте інформацію.
+          Інформація з'являється автоматично після підключення.
         </div>
 
-        <div class="buttons">
-          <button type="button" class="secondary"
-                  id="btn-grbl-read-firmware">
-            Прочитати інформацію ($I)
-          </button>
-        </div>
-      </div>
+    </div>
 
       <!-- Параметри GRBL -->
 
@@ -224,9 +218,13 @@
             Прочитати з контролера
           </button>
 
+          <button type="button" class="secondary" id="btn-grbl-save-archive">
+            Зберегти в архів
+          </button>
+
           <button type="button" class="secondary"
                   id="btn-grbl-read-archive">
-            Прочитати з архіву
+            Завантажити з архіву
           </button>
 
           <button type="button" class="secondary"
