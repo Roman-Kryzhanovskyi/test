@@ -1175,22 +1175,6 @@ static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
     return result;
 }
 
-static esp_err_t grbl_web_device_status_handler(httpd_req_t *req)
-{
-    cJSON *root = cJSON_CreateObject();
-    if (root == NULL) return ESP_ERR_NO_MEM;
-    cJSON_AddBoolToObject(root, "connected", grbl_is_connected());
-    cJSON_AddStringToObject(root, "version", grbl_get_firmware_version());
-    char *json = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (json == NULL) return ESP_ERR_NO_MEM;
-    httpd_resp_set_type(req, "application/json");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t err = httpd_resp_sendstr(req, json);
-    free(json);
-    return err;
-}
-
 /* ---------------------------------------------------------
  * HTTP handlers registration
  * --------------------------------------------------------- */
@@ -1241,6 +1225,8 @@ esp_err_t grbl_web_register_http_handlers(httpd_handle_t server)
 
     if (s_mutex == NULL) {
 
+        vSemaphoreDelete(s_probe_sem);
+        s_probe_sem = NULL;
         vQueueDelete(s_response_queue);
         s_response_queue = NULL;
 
