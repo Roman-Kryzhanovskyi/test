@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <math.h>
 
 #include "grbl_web.h"
 #include "grbl.h"
@@ -14,6 +15,7 @@
 
 #include "esp_log.h"
 #include "cJSON.h"
+#include "nvs.h"
 
 /* ---------------------------------------------------------
  * Configuration
@@ -22,7 +24,7 @@
 #define GRBL_WEB_RESPONSE_QUEUE_SIZE  64
 #define GRBL_WEB_LINE_SIZE            256
 #define GRBL_WEB_COMMAND_SIZE         128
-#define GRBL_WEB_REQUEST_SIZE         256
+#define GRBL_WEB_REQUEST_SIZE         2048
 #define GRBL_WEB_RESPONSE_TIMEOUT_MS  3000
 #define GRBL_WEB_SESSION_TIMEOUT_MS   20000
 #define GRBL_WEB_WATCHDOG_PERIOD_MS   1000
@@ -966,6 +968,91 @@ static esp_err_t grbl_web_options_post_handler(httpd_req_t *req)
     );
 }
 
+
+/* Single GRBL settings archive stored in NVS. */
+static esp_err_t grbl_web_archive_get_handler(httpd_req_t *req)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open("grblarc", NVS_READONLY, &handle);
+    if (err != ESP_OK) {
+        httpd_resp_set_status(req, "404 Not Found");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"status\":\"archive_empty\"}");
+    }
+    size_t size = 0;
+    err = nvs_get_str(handle, "settings", NULL, &size);
+    if (err != ESP_OK || size == 0 || size > GRBL_WEB_REQUEST_SIZE) {
+        nvs_close(handle);
+        httpd_resp_set_status(req, "404 Not Found");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"status\":\"archive_empty\"}");
+    }
+    char *json = malloc(size);
+    if (json == NULL) {
+        nvs_close(handle);
+        return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
+    }
+    err = nvs_get_str(handle, "settings", json, &size);
+    nvs_close(handle);
+    if (err != ESP_OK) {
+        free(json);
+        return grbl_web_send_error(req, "500 Internal Server Error", "archive_read_error");
+    }
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t result = httpd_resp_sendstr(req, json);
+    free(json);
+    return result;
+}
+
+static esp_err_t grbl_web_archive_post_handler(httpd_req_t *req)
+{
+    if (req->content_len == 0 || req->content_len >= GRBL_WEB_REQUEST_SIZE)
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_request_size");
+    char body[GRBL_WEB_REQUEST_SIZE];
+    size_t received = 0;
+    while (received < req->content_len) {
+        int ret = httpd_req_recv(req, body + received, req->content_len - received);
+        if (ret <= 0) return ESP_FAIL;
+        received += (size_t)ret;
+    }
+    body[received] = '\0';
+    cJSON *root = cJSON_Parse(body);
+    cJSON *settings = root ? cJSON_GetObjectItemCaseSensitive(root, "settings") : NULL;
+    if (!cJSON_IsArray(settings) || cJSON_GetArraySize(settings) == 0) {
+        cJSON_Delete(root);
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_settings");
+    }
+    cJSON *item = NULL;
+    cJSON_ArrayForEach(item, settings) {
+        cJSON *id = cJSON_GetObjectItemCaseSensitive(item, "id");
+        cJSON *value = cJSON_GetObjectItemCaseSensitive(item, "value");
+        if (!cJSON_IsNumber(id) || id->valuedouble < 0 || id->valuedouble > 65535 ||
+            id->valuedouble != (double)(uint32_t)id->valuedouble ||
+            !cJSON_IsNumber(value) || !isfinite(value->valuedouble)) {
+            cJSON_Delete(root);
+            return grbl_web_send_error(req, "400 Bad Request", "invalid_setting");
+        }
+    }
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (json == NULL) return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
+    if (strlen(json) + 1 > GRBL_WEB_REQUEST_SIZE) {
+        free(json);
+        return grbl_web_send_error(req, "413 Payload Too Large", "archive_too_large");
+    }
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open("grblarc", NVS_READWRITE, &handle);
+    if (err == ESP_OK) {
+        err = nvs_set_str(handle, "settings", json);
+        if (err == ESP_OK) err = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    free(json);
+    if (err != ESP_OK) return grbl_web_send_error(req, "500 Internal Server Error", "archive_save_error");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"status\":\"ok\"}");
+}
+
 /* ---------------------------------------------------------
  * HTTP handlers registration
  * --------------------------------------------------------- */
@@ -1196,6 +1283,21 @@ httpd_uri_t js_uri = {
 
         goto registration_error;
     }
+
+
+    httpd_uri_t archive_get_uri = {
+        .uri = "/api/grbl/archive", .method = HTTP_GET,
+        .handler = grbl_web_archive_get_handler, .user_ctx = NULL
+    };
+    err = httpd_register_uri_handler(server, &archive_get_uri);
+    if (err != ESP_OK) goto registration_error;
+
+    httpd_uri_t archive_post_uri = {
+        .uri = "/api/grbl/archive", .method = HTTP_POST,
+        .handler = grbl_web_archive_post_handler, .user_ctx = NULL
+    };
+    err = httpd_register_uri_handler(server, &archive_post_uri);
+    if (err != ESP_OK) goto registration_error;
 
     ESP_LOGI(TAG, "GRBL Web HTTP handlers registered");
 
