@@ -98,6 +98,14 @@
             statusText.textContent = text;
         }
 
+        // Clear controller data whenever the WEB session becomes disconnected.
+        if (!isConnected) {
+            clearSettings();
+            if (firmwareOutput) {
+                firmwareOutput.textContent = "";
+            }
+        }
+
         updateControls();
     }
 
