@@ -179,7 +179,11 @@ static esp_err_t save_pending_credentials(const char *ssid, const char *password
 {
     nvs_handle_t handle;
     esp_err_t err;
-    if (!ssid || !password || ssid[0] == '\0') return ESP_ERR_INVALID_ARG;
+    if (!ssid || !password || ssid[0] == '\0' ||
+        strlen(ssid) > WIFI_MANAGER_MAX_SSID_LEN ||
+        strlen(password) > WIFI_MANAGER_MAX_PASS_LEN) {
+        return ESP_ERR_INVALID_ARG;
+    }
     err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
     if (err != ESP_OK) return err;
     err = nvs_set_str(handle, WIFI_PENDING_SSID_KEY, ssid);
@@ -1332,50 +1336,7 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
 /* HTTP API: збереження параметрів через /save                                 */
 /* -------------------------------------------------------------------------- */
 
-static esp_err_t save_post_handler(httpd_req_t *req)
-{
-    char body[512];
-    char ssid_encoded[128] = {0};
-    char password_encoded[128] = {0};
-    char ssid[WIFI_MANAGER_MAX_SSID_LEN + 1] = {0};
-    char password[WIFI_MANAGER_MAX_PASS_LEN + 1] = {0};
 
-    if (!read_request_body(req, body, sizeof(body))) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid payload");
-        return ESP_FAIL;
-    }
-
-    char *ssid_param = strstr(body, "ssid=");
-    char *password_param = strstr(body, "&pass=");
-    if (!ssid_param || !password_param) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing ssid or pass");
-        return ESP_FAIL;
-    }
-
-    *password_param = '\0';
-    strncpy(ssid_encoded, ssid_param + 5, sizeof(ssid_encoded) - 1);
-    strncpy(password_encoded, password_param + 6, sizeof(password_encoded) - 1);
-    url_decode(ssid, sizeof(ssid), ssid_encoded);
-    url_decode(password, sizeof(password), password_encoded);
-
-    if (ssid[0] == '\0') {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "SSID is empty");
-        return ESP_FAIL;
-    }
-
-    esp_err_t err = save_pending_credentials(ssid, password, parse_auth_mode(NULL, password));
-    if (err != ESP_OK) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to save credentials");
-        return ESP_FAIL;
-    }
-
-    s_pending_credentials = true;
-    httpd_resp_set_type(req, "text/html; charset=utf-8");
-    httpd_resp_sendstr(req, "<h3>Параметри прийнято. Перезапуск для перевірки мережі...</h3>");
-    vTaskDelay(pdMS_TO_TICKS(1500));
-    esp_restart();
-    return ESP_OK;
-}
 
 /* -------------------------------------------------------------------------- */
 /* Реєстрація HTTP обробників                                                  */
@@ -1407,11 +1368,6 @@ esp_err_t wifi_manager_register_http_handlers(httpd_handle_t server)
             .uri = "/api/wifi/status",
             .method = HTTP_GET,
             .handler = api_wifi_status_handler
-        },
-        {
-            .uri = "/save",
-            .method = HTTP_POST,
-            .handler = save_post_handler
         },
     };
 
