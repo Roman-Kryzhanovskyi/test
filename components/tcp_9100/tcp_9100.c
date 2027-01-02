@@ -60,6 +60,7 @@ static void tcp_print_server_task(void *argument)
         ESP_LOGE(TAG, "Помилка bind порту %u (errno=%d)",
                  (unsigned)s_print_port, errno);
         close(listen_sock);
+        s_listen_socket = -1;
         s_task_started = false;
         s_task_handle = NULL;
         signal_start_result(ESP_FAIL);
@@ -73,6 +74,7 @@ static void tcp_print_server_task(void *argument)
         ESP_LOGE(TAG, "Помилка listen порту %u (errno=%d)",
                  (unsigned)s_print_port, errno);
         close(listen_sock);
+        s_listen_socket = -1;
         s_task_started = false;
         s_task_handle = NULL;
         signal_start_result(ESP_FAIL);
