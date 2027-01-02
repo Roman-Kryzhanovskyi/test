@@ -271,10 +271,12 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    /* Core networking prerequisites. No network service starts before Wi-Fi. */
-    ESP_ERROR_CHECK(init_littlefs());
+    /* Core runtime and event infrastructure. */
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+    /* Persistent filesystem is mounted before any subsystem can use it. */
+    ESP_ERROR_CHECK(init_littlefs());
 
     s_network_lifecycle_queue = xQueueCreate(1, sizeof(network_lifecycle_action_t));
     ESP_ERROR_CHECK(s_network_lifecycle_queue ? ESP_OK : ESP_ERR_NO_MEM);
