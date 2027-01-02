@@ -1171,7 +1171,12 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
         return ESP_OK;
     }
 
-    (void)json_get_string(body, "password", password, sizeof(password));
+    if (!json_get_string(body, "password", password, sizeof(password))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"invalid_password\"}");
+        return ESP_OK;
+    }
     (void)json_get_string(body, "auth_mode", auth_mode, sizeof(auth_mode));
     wifi_auth_mode_t selected_auth = parse_auth_mode(auth_mode, password);
 
