@@ -1185,6 +1185,7 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
         .scan_type = WIFI_SCAN_TYPE_ACTIVE,
     };
     uint16_t ap_count = 0;
+    bool restore_ap_mode = false;
     wifi_ap_record_t *records = NULL;
     char *json = NULL;
     size_t capacity;
@@ -1197,6 +1198,7 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
     if (mode == WIFI_MODE_AP) {
         err = esp_wifi_set_mode(WIFI_MODE_APSTA);
         if (err != ESP_OK) goto fail;
+        restore_ap_mode = true;
     } else if (mode != WIFI_MODE_STA && mode != WIFI_MODE_APSTA) {
         err = ESP_ERR_INVALID_STATE;
         goto fail;
@@ -1216,6 +1218,13 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
         }
         err = esp_wifi_scan_get_ap_records(&ap_count, records);
         if (err != ESP_OK) goto fail;
+    }
+
+    /* Keep APSTA limited to the scan itself; normal setup remains AP-only. */
+    if (restore_ap_mode) {
+        err = esp_wifi_set_mode(WIFI_MODE_AP);
+        if (err != ESP_OK) goto fail;
+        restore_ap_mode = false;
     }
 
     capacity = 4 + ((size_t)ap_count * 160);
@@ -1257,6 +1266,13 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
     return ESP_OK;
 
 fail:
+    if (restore_ap_mode) {
+        esp_err_t restore_err = esp_wifi_set_mode(WIFI_MODE_AP);
+        if (restore_err != ESP_OK) {
+            ESP_LOGE(TAG, "Не вдалося повернути режим AP після сканування: %s",
+                     esp_err_to_name(restore_err));
+        }
+    }
     free(json);
     free(records);
     ESP_LOGE(TAG, "Сканування Wi-Fi не вдалося: %s", esp_err_to_name(err));
