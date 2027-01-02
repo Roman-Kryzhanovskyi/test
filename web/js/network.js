@@ -243,8 +243,7 @@ function startDeviceReconnectMonitor() {
     const details = document.getElementById("status-details");
     const candidates = [
         "http://plotter.local/",
-        window.location.origin + "/",
-        "http://192.168.4.1/"
+        window.location.origin + "/"
     ];
     const uniqueCandidates = [...new Set(candidates)];
     const startedAt = Date.now();
