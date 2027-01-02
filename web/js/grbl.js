@@ -22,8 +22,10 @@
 
     const controllerButton = document.getElementById("btn-grbl-read-controller");
 
-    const archiveButton = document.getElementById("btn-grbl-read-archive");
-    const saveArchiveButton = document.getElementById("btn-grbl-save-archive");
+    const readBank1Button = document.getElementById("btn-grbl-read-bank1");
+    const readBank2Button = document.getElementById("btn-grbl-read-bank2");
+    const saveBank1Button = document.getElementById("btn-grbl-save-bank1");
+    const saveBank2Button = document.getElementById("btn-grbl-save-bank2");
     const defaultsButton = document.getElementById("btn-grbl-defaults");
     const saveButton = document.getElementById("btn-grbl-save");
 
@@ -134,8 +136,10 @@
             baudrateInput.disabled = !connected || busy;
         }
 
-        if (archiveButton) archiveButton.disabled = busy;
-        if (saveArchiveButton) saveArchiveButton.disabled = busy || !hasSettings();
+        if (readBank1Button) readBank1Button.disabled = busy;
+        if (readBank2Button) readBank2Button.disabled = busy;
+        if (saveBank1Button) saveBank1Button.disabled = busy || !hasSettings();
+        if (saveBank2Button) saveBank2Button.disabled = busy || !hasSettings();
         if (defaultsButton) defaultsButton.disabled = busy;
         if (saveButton) saveButton.disabled = busy || !connected || !hasSettings();
     }
@@ -649,7 +653,7 @@
      * Archive, defaults and writing settings
      * --------------------------------------------------------- */
 
-    async function saveArchive() {
+    async function saveArchive(bank) {
         if (busy || !hasSettings()) return;
         const settings = Array.from(settingsBody.querySelectorAll("tr[data-setting-id]"))
             .map(row => ({ id: Number(row.dataset.settingId), value: Number(row.querySelector("input").value) }));
@@ -657,33 +661,34 @@
             alert("Перевірте значення параметрів у таблиці.");
             return;
         }
+        if (!confirm("Зберегти поточні значення таблиці в банк " + bank + "?")) return;
         setBusy(true);
         try {
-            const result = await post("archive", { settings });
-            if (result.status !== "ok") throw new Error(result.status || "Помилка архівування");
-            alert("Набір параметрів збережено в архіві ESP32.");
+            const result = await post("archive", { bank, settings });
+            if (result.status !== "ok") throw new Error(result.status || "Помилка збереження");
+            alert("Налаштування збережено в банк " + bank + " ESP32.");
         } catch (error) {
-            alert("Не вдалося зберегти архів:\n" + error.message);
+            alert("Не вдалося зберегти банк " + bank + ":\n" + error.message);
         } finally {
             setBusy(false);
         }
     }
 
-    async function readArchive() {
+    async function readArchive(bank) {
         if (busy) return;
         setBusy(true);
         try {
-            const result = await get("archive");
+            const result = await get("archive?bank=" + bank);
             if (!Array.isArray(result.settings) || result.settings.length === 0)
-                throw new Error("Архів порожній");
+                throw new Error("Банк " + bank + " порожній");
             clearSettings();
             result.settings.forEach(item => {
                 if (!Number.isInteger(Number(item.id)) || !Number.isFinite(Number(item.value)))
-                    throw new Error("Архів містить некоректні дані");
+                    throw new Error("Банк містить некоректні дані");
                 addSetting(Number(item.id), String(item.value));
             });
         } catch (error) {
-            alert("Не вдалося завантажити архів:\n" + error.message);
+            alert("Не вдалося завантажити банк " + bank + ":\n" + error.message);
         } finally {
             setBusy(false);
         }
@@ -805,8 +810,10 @@
     window.addEventListener("pagehide", releaseSessionOnPageExit);
 
     controllerButton?.addEventListener("click", readController);
-    archiveButton?.addEventListener("click", readArchive);
-    saveArchiveButton?.addEventListener("click", saveArchive);
+    readBank1Button?.addEventListener("click", () => readArchive(1));
+    readBank2Button?.addEventListener("click", () => readArchive(2));
+    saveBank1Button?.addEventListener("click", () => saveArchive(1));
+    saveBank2Button?.addEventListener("click", () => saveArchive(2));
     defaultsButton?.addEventListener("click", loadDefaults);
     saveButton?.addEventListener("click", saveControllerSettings);
 
