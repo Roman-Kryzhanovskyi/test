@@ -43,12 +43,13 @@
         if (!monitor) return;
         const placeholder = monitor.querySelector(".console-placeholder");
         if (placeholder) placeholder.remove();
+        const followOutput = monitor.scrollHeight - monitor.scrollTop - monitor.clientHeight < 8;
         const row = document.createElement("div");
         row.className = "console-line" + (kind ? " " + kind : "");
         row.textContent = text;
         monitor.appendChild(row);
-        while (monitor.children.length > 12) monitor.firstElementChild.remove();
-        monitor.scrollTop = monitor.scrollHeight;
+        while (monitor.children.length > 50) monitor.firstElementChild.remove();
+        if (followOutput) monitor.scrollTop = monitor.scrollHeight;
     }
 
     async function post(path, data = {}) {
@@ -279,6 +280,11 @@
         ["Продовжити · ~", () => realtime("~")],
         ["Скидання · Ctrl-X", () => realtime("\x18")],
         ["Homing · $H", () => sendCommand("$H")],
+        ["Обнулити робочі координати", () => {
+            if (window.confirm("Обнулити X та Y робочої системи координат у поточному положенні?")) {
+                sendCommand("G10 L20 P0 X0 Y0");
+            }
+        }],
         ["Перо вгору · M5", () => sendCommand("M5")],
         ["Перо вниз · M3", () => sendCommand("M3")]
     ]);
