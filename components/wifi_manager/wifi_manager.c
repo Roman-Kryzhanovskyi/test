@@ -196,6 +196,38 @@ static esp_err_t load_pending_credentials(char *ssid, size_t ssid_size,
     return err;
 }
 
+static esp_err_t save_force_ap_request(void)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(handle, "wifi_force_ap", 1);
+    if (err == ESP_OK) err = nvs_commit(handle);
+    nvs_close(handle);
+    return err;
+}
+
+static esp_err_t consume_force_ap_request(bool *force_ap)
+{
+    nvs_handle_t handle;
+    uint8_t value = 0;
+    if (!force_ap) return ESP_ERR_INVALID_ARG;
+    *force_ap = false;
+
+    esp_err_t err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+    err = nvs_get_u8(handle, "wifi_force_ap", &value);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        err = ESP_OK;
+    } else if (err == ESP_OK) {
+        *force_ap = (value != 0);
+        (void)nvs_erase_key(handle, "wifi_force_ap");
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return err;
+}
+
 static esp_err_t clear_pending_credentials(void)
 {
     nvs_handle_t handle;
@@ -779,6 +811,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
     char saved_password[WIFI_MANAGER_MAX_PASS_LEN + 1] = {0};
 
     bool have_credentials = false;
+    bool force_ap = false;
 
     wifi_init_config_t wifi_config = WIFI_INIT_CONFIG_DEFAULT();
 
@@ -901,24 +934,35 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         return err;
     }
 
-    /* Try staged credentials first; keep known-good credentials intact
-       until the candidate receives an IP address. */
-    err = load_pending_credentials(saved_ssid, sizeof(saved_ssid),
-                                   saved_password, sizeof(saved_password));
-    if (err == ESP_OK && saved_ssid[0] != '\0') {
-        have_credentials = true;
-        s_pending_credentials = true;
-        ESP_LOGI(TAG, "Знайдено тимчасові Wi-Fi параметри; перевіряю нову мережу");
+    err = consume_force_ap_request(&force_ap);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGW(TAG, "Не вдалося прочитати прапорець примусового AP: %s",
+                 esp_err_to_name(err));
+    }
+
+    if (force_ap) {
+        ESP_LOGI(TAG, "Запитано одноразовий запуск у режимі AP");
+        (void)clear_pending_credentials();
     } else {
-        if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
-            ESP_LOGW(TAG, "Не вдалося прочитати тимчасові Wi-Fi параметри: %s",
-                     esp_err_to_name(err));
-        err = load_credentials(saved_ssid, sizeof(saved_ssid),
-                               saved_password, sizeof(saved_password));
-        if (err == ESP_OK && saved_ssid[0] != '\0') have_credentials = true;
-        else if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
-            ESP_LOGW(TAG, "Не вдалося прочитати Wi-Fi параметри NVS: %s",
-                     esp_err_to_name(err));
+        /* Try staged credentials first; known-good credentials remain intact
+           until the candidate receives an IP address. */
+        err = load_pending_credentials(saved_ssid, sizeof(saved_ssid),
+                                       saved_password, sizeof(saved_password));
+        if (err == ESP_OK && saved_ssid[0] != '\0') {
+            have_credentials = true;
+            s_pending_credentials = true;
+            ESP_LOGI(TAG, "Знайдено тимчасові Wi-Fi параметри; перевіряю нову мережу");
+        } else {
+            if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
+                ESP_LOGW(TAG, "Не вдалося прочитати тимчасові Wi-Fi параметри: %s",
+                         esp_err_to_name(err));
+            err = load_credentials(saved_ssid, sizeof(saved_ssid),
+                                   saved_password, sizeof(saved_password));
+            if (err == ESP_OK && saved_ssid[0] != '\0') have_credentials = true;
+            else if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
+                ESP_LOGW(TAG, "Не вдалося прочитати Wi-Fi параметри NVS: %s",
+                         esp_err_to_name(err));
+        }
     }
 
     if (have_credentials) {
@@ -1168,28 +1212,26 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
 
 static esp_err_t api_wifi_disconnect_handler(httpd_req_t *req)
 {
-    s_manual_disconnect = true;
-    s_reconfiguring = true;
-    s_sta_connected = false;
-    s_sta_configured = false;
-    s_connected_ssid[0] = '\0';
-    strcpy(s_sta_ip, "0.0.0.0");
-    s_retry_count = 0;
-
-    (void)esp_wifi_disconnect();
-    esp_err_t err = esp_wifi_set_mode(WIFI_MODE_AP);
-    s_reconfiguring = false;
-
+    esp_err_t err = save_force_ap_request();
     if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Не вдалося зберегти запит переходу в AP: %s",
+                 esp_err_to_name(err));
         httpd_resp_set_status(req, "500 Internal Server Error");
         httpd_resp_set_type(req, "application/json");
-        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"ap_start_failed\"}");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"save_failed\"}");
         return ESP_OK;
     }
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    httpd_resp_sendstr(req, "{\"ok\":true,\"connected\":false,\"ap_enabled\":true}");
+    httpd_resp_sendstr(req, "{\"ok\":true,\"restarting\":true,\"ap_mode\":true}");
+
+    if (xTaskCreate(restart_after_wifi_config_task,
+                    "wifi_ap_restart", 2048, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Не вдалося створити задачу перезапуску AP");
+        vTaskDelay(pdMS_TO_TICKS(1200));
+        esp_restart();
+    }
     return ESP_OK;
 }
 
