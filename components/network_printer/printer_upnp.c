@@ -233,7 +233,7 @@ static void announce_all(int sock, const char *nts)
     get_sta_ip(ip, sizeof(ip));
 
     if (strcmp(ip, "0.0.0.0") == 0) {
-        ESP_LOGW(TAG, "SSDP announcement пропущено: немає IP STA");
+        ESP_LOGW(TAG, "SSDP announcement пропущено: немає IP активного Wi-Fi інтерфейсу");
         return;
     }
 
@@ -467,7 +467,7 @@ static void upnp_ssdp_task(void *argument)
     signal_start_result(ESP_OK);
 
     ESP_LOGI(TAG,
-             "UPnP/SSDP слухає %s:%u; опис: http://<STA-IP>:%u%s",
+             "UPnP/SSDP слухає %s:%u; опис: http://<DEVICE-IP>:%u%s",
              MCAST_IP, (unsigned)UPNP_PORT,
              (unsigned)HTTP_PORT, UPNP_DEVICE_XML_PATH);
 
