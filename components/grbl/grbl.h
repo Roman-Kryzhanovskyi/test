@@ -9,6 +9,7 @@
 #include <stdbool.h>
 
 #include "esp_err.h"
+#include "upper_gcode.h"
 
 /* ---------------------------------------------------------
  * Configuration
@@ -134,6 +135,9 @@ esp_err_t grbl_send(
     grbl_owner_t owner,
     const char *data
 );
+
+/* Prepare one upper-level RS274 block into GRBL-ready command lines. */
+esp_err_t grbl_prepare_upper(const char *line, upper_gcode_result_t *result);
 
 /* ---------------------------------------------------------
  * Callback
