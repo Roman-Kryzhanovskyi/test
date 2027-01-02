@@ -17,8 +17,11 @@ static uint8_t s_ap_max_connections = WIFI_MANAGER_AP_MAX_CONNECTIONS;
 static volatile bool s_reconnect_task_running;
 static volatile bool s_reconnect_event_pending;
 static volatile uint8_t s_retry_count;
-static uint8_t s_max_retries = 5;
-static uint32_t s_retry_delay_ms = 1000;
+static bool s_restart_after_promotion;
+static uint8_t s_max_retries = WIFI_MANAGER_MAX_STA_RETRIES;
+static uint32_t s_retry_delay_ms = WIFI_MANAGER_RETRY_DELAY_MS;
+
+static void restart_after_wifi_config_task(void *argument);
 
 static char s_ap_ssid[33];
 static char s_ap_password[65];
@@ -930,6 +933,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         cfg.retry_delay_ms
             ? cfg.retry_delay_ms
             : defaults.retry_delay_ms;
+    load_active_retry_policy();
 
     s_ap_started = false;
     s_pending_credentials = false;
@@ -1022,12 +1026,20 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
     } else {
         /* Try staged credentials first; known-good credentials remain intact
            until the candidate receives an IP address. */
+        uint8_t pending_retries = s_max_retries;
+        uint32_t pending_delay_ms = s_retry_delay_ms;
         err = load_pending_credentials(saved_ssid, sizeof(saved_ssid),
                                        saved_password, sizeof(saved_password),
-                                       &s_sta_auth_mode);
+                                       &s_sta_auth_mode,
+                                       &pending_retries,
+                                       &pending_delay_ms);
         if (err == ESP_OK && saved_ssid[0] != '\0') {
             have_credentials = true;
             s_pending_credentials = true;
+            if (pending_retries >= 5 && pending_retries <= 10)
+                s_max_retries = pending_retries;
+            if (pending_delay_ms >= 1000 && pending_delay_ms <= 5000)
+                s_retry_delay_ms = pending_delay_ms;
             ESP_LOGI(TAG, "Знайдено тимчасові Wi-Fi параметри; перевіряю нову мережу");
         } else {
             if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
@@ -1038,6 +1050,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
             if (err == ESP_OK && saved_ssid[0] != '\0') {
                 have_credentials = true;
                 s_sta_auth_mode = load_active_auth_mode();
+                load_active_retry_policy();
             }
             else if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
                 ESP_LOGW(TAG, "Не вдалося прочитати Wi-Fi параметри NVS: %s",
@@ -1060,13 +1073,13 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         sta_config.sta.threshold.authmode = s_sta_auth_mode;
 
         /*
-         * Є збережені параметри:
-         * запускаємо тільки STA.
-         *
-         * AP буде ввімкнено після вичерпання
-         * п'яти спроб підключення.
+         * Для перевірки нових параметрів залишаємо AP доступною.
+         * Після успішного DHCP параметри фіксуються і ESP32
+         * перезавантажується вже в чистому STA режимі.
          */
-        err = esp_wifi_set_mode(WIFI_MODE_STA);
+        err = esp_wifi_set_mode(s_pending_credentials
+                                    ? WIFI_MODE_APSTA
+                                    : WIFI_MODE_STA);
 
         if (err != ESP_OK) {
             return err;
@@ -1141,12 +1154,13 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
     esp_err_t err = esp_wifi_get_mode(&mode);
     if (err != ESP_OK) goto fail;
 
-    /* ESP-IDF 4.4 scan requires STA; never enable APSTA just to scan. */
-    if (mode != WIFI_MODE_STA) {
-        httpd_resp_set_status(req, "409 Conflict");
-        httpd_resp_set_type(req, "application/json");
-        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"scan_unavailable_in_ap\"}");
-        return ESP_OK;
+    /* APSTA is used only while the user is configuring Wi-Fi. */
+    if (mode == WIFI_MODE_AP) {
+        err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+        if (err != ESP_OK) goto fail;
+    } else if (mode != WIFI_MODE_STA && mode != WIFI_MODE_APSTA) {
+        err = ESP_ERR_INVALID_STATE;
+        goto fail;
     }
 
     err = esp_wifi_scan_start(&scan_config, true);
