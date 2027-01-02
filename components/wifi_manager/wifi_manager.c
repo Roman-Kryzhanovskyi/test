@@ -1348,7 +1348,8 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
     if (!json_get_uint32(body, "max_retries", &requested_retries) ||
         !json_get_uint32(body, "retry_delay_ms", &requested_delay_ms) ||
         requested_retries < 5 || requested_retries > 10 ||
-        requested_delay_ms < 1000 || requested_delay_ms > 5000) {
+        requested_delay_ms < 1000 || requested_delay_ms > 5000 ||
+        requested_delay_ms % 500 != 0) {
         httpd_resp_set_status(req, "400 Bad Request");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"invalid_retry_policy\"}");
