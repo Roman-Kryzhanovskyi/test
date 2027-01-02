@@ -301,7 +301,6 @@ function startDeviceReconnectMonitor() {
                     details.textContent = "Точка доступу Plotter_Setup залишається активною. Можна просканувати мережі та спробувати інші параметри.";
                     isRestarting = false;
                     button.disabled = false;
-                    await refreshWifiStatus();
                     return;
                 } else if (state.checking) {
                     statusText.textContent = "Перевіряю підключення до нової мережі...";
