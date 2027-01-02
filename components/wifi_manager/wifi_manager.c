@@ -215,7 +215,8 @@ static esp_err_t save_pending_credentials(const char *ssid, const char *password
         strlen(ssid) > WIFI_MANAGER_MAX_SSID_LEN ||
         strlen(password) > WIFI_MANAGER_MAX_PASS_LEN ||
         max_retries < 5 || max_retries > 10 ||
-        retry_delay_ms < 1000 || retry_delay_ms > 5000) {
+        retry_delay_ms < 1000 || retry_delay_ms > 5000 ||
+        retry_delay_ms % 500 != 0) {
         return ESP_ERR_INVALID_ARG;
     }
     err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
