@@ -722,6 +722,45 @@ esp_err_t grbl_set_setting(uint16_t id, float value)
     return ESP_OK;
 }
 
+esp_err_t grbl_get_setting_bank(uint8_t bank, uint16_t id, float *value)
+{
+    grbl_setting_t *setting;
+
+    if ((bank != 1 && bank != 2) || value == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    setting = grbl_find_setting(id);
+    if (setting == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    if (!setting->bank_valid[bank - 1]) {
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
+
+    *value = setting->bank_value[bank - 1];
+    return ESP_OK;
+}
+
+esp_err_t grbl_set_setting_bank(uint8_t bank, uint16_t id, float value)
+{
+    grbl_setting_t *setting;
+
+    if ((bank != 1 && bank != 2) || !isfinite(value)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    setting = grbl_find_setting(id);
+    if (setting == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    setting->bank_value[bank - 1] = value;
+    setting->bank_valid[bank - 1] = true;
+    return ESP_OK;
+}
+
 esp_err_t grbl_send_data(grbl_owner_t owner,const uint8_t *data,size_t length)
 {
     if (s_status == GRBL_STATUS_UNINITIALIZED) {
