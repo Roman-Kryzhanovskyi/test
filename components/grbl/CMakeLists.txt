@@ -3,6 +3,8 @@ idf_component_register(
         "uart1.c"
         "grbl.c"
         "gcode_parser.c"
+        "gcode_macros.c"
+        "upper_gcode.c"
     INCLUDE_DIRS 
         "."
     PRIV_REQUIRES
