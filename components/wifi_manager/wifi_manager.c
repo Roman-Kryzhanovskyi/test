@@ -22,6 +22,7 @@ static uint8_t s_max_retries = WIFI_MANAGER_MAX_STA_RETRIES;
 static uint32_t s_retry_delay_ms = WIFI_MANAGER_RETRY_DELAY_MS;
 
 static void restart_after_wifi_config_task(void *argument);
+static void restart_after_candidate_success_task(void *argument);
 
 static char s_ap_ssid[33];
 static char s_ap_password[65];
@@ -860,7 +861,7 @@ static void wifi_event_handler(void *argument,
                 s_pending_credentials = false;
                 s_restart_after_promotion = true;
                 ESP_LOGI(TAG, "Нові Wi-Fi параметри підтверджено; перезапуск у чистому STA режимі");
-                if (xTaskCreate(restart_after_wifi_config_task,
+                if (xTaskCreate(restart_after_candidate_success_task,
                                 "wifi_sta_restart", 2048, NULL, 5, NULL) != pdPASS) {
                     ESP_LOGE(TAG, "Не вдалося створити задачу перезапуску після підтвердження Wi-Fi");
                     esp_restart();
@@ -1273,6 +1274,15 @@ static void restart_after_wifi_config_task(void *argument)
 {
     (void)argument;
     vTaskDelay(pdMS_TO_TICKS(1800));
+    esp_restart();
+    vTaskDelete(NULL);
+}
+
+static void restart_after_candidate_success_task(void *argument)
+{
+    (void)argument;
+    /* Give the setup page time to report that the candidate received DHCP. */
+    vTaskDelay(pdMS_TO_TICKS(5000));
     esp_restart();
     vTaskDelete(NULL);
 }
