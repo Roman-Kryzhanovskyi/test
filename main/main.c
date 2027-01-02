@@ -46,6 +46,7 @@
 #include "wifi_manager.h"
 #include "grbl.h"
 #include "grbl_web.h"
+#include "console_web.h"
 
 #include "uart1.h"
 
@@ -242,6 +243,7 @@ static esp_err_t start_webserver(void)
 
     if (err == ESP_OK) err = wifi_manager_register_http_handlers(s_http_server);
     if (err == ESP_OK) err = grbl_web_register_http_handlers(s_http_server);
+    if (err == ESP_OK) err = console_web_register_http_handlers(s_http_server);
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Не вдалося зареєструвати HTTP handlers: %s", esp_err_to_name(err));
