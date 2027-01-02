@@ -10,7 +10,9 @@
     const commandInput = document.querySelector(".console-command-row input");
     const sendButton = document.querySelector(".console-command-row button");
     const pollInput = document.querySelector(".console-poll-option input");
-    const stateValue = document.querySelector(".console-state-item .state-value");
+    const stateItems = document.querySelectorAll(".console-state-item strong");
+    const coordinateGroups = document.querySelectorAll(".console-coordinate-group");
+    let penDown = null;
 
     let session = null;
     let heartbeatTimer = null;
@@ -123,6 +125,8 @@
             const result = await post("/send", { session, command: value });
             (result.lines || []).forEach(line => logLine(line, line.startsWith("error:") || line.startsWith("ALARM:") ? "console-error" : "console-response"));
             if (result.status !== "ok") throw new Error(result.status);
+            if (/^M5\\b/i.test(value)) { penDown = false; if (stateItems[1]) stateItems[1].textContent = "Вгору"; }
+            if (/^M3\\b/i.test(value)) { penDown = true; if (stateItems[1]) stateItems[1].textContent = "Вниз"; }
             if (!history.includes(value)) history.unshift(value);
         } catch (error) {
             logLine("Помилка: " + error.message, "console-error");
@@ -148,11 +152,28 @@
             const result = await post("/status", { session });
             (result.lines || []).forEach(line => {
                 logLine(line, "console-response");
-                if (line.startsWith("<") && stateValue) stateValue.textContent = line.slice(1, line.indexOf("|") > 0 ? line.indexOf("|") : -1);
+                if (line.startsWith("<")) updateMachineState(line);
             });
         } catch (error) {
             logLine("Опитування: " + error.message, "console-error");
         } finally { busy = false; }
+    }
+
+    function updateMachineState(line) {
+        const fields = line.replace(/^</, "").replace(/>$/, "").split("|");
+        if (stateItems[0]) stateItems[0].textContent = fields[0] || "—";
+        for (const field of fields.slice(1)) {
+            if (field.startsWith("MPos:") || field.startsWith("WPos:")) {
+                const values = field.slice(5).split(",");
+                const group = field.startsWith("MPos:") ? coordinateGroups[0] : coordinateGroups[1];
+                group?.querySelectorAll(".console-axis-values strong").forEach((node, index) => {
+                    node.textContent = values[index] ?? "—";
+                });
+            } else if (field.startsWith("FS:") && stateItems[3]) {
+                const feed = field.slice(3).split(",")[0];
+                stateItems[3].textContent = feed + " мм/хв";
+            }
+        }
     }
 
     function togglePolling() {
