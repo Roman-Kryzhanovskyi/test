@@ -69,8 +69,13 @@ static void get_sta_ip(char *ip, size_t ip_size)
     memset(&info, 0, sizeof(info));
     snprintf(ip, ip_size, "0.0.0.0");
 
-    if (wifi_manager_get_sta_ip_info(&info) == ESP_OK &&
-        info.ip.addr != 0) {
+    esp_err_t err = wifi_manager_get_sta_ip_info(&info);
+    if (err != ESP_OK || info.ip.addr == 0) {
+        memset(&info, 0, sizeof(info));
+        err = wifi_manager_get_ap_ip_info(&info);
+    }
+
+    if (err == ESP_OK && info.ip.addr != 0) {
         snprintf(ip, ip_size, IPSTR, IP2STR(&info.ip));
     }
 }
@@ -412,9 +417,13 @@ static void upnp_ssdp_task(void *argument)
     esp_netif_ip_info_t ip_info;
     memset(&ip_info, 0, sizeof(ip_info));
 
-    if (wifi_manager_get_sta_ip_info(&ip_info) == ESP_OK &&
-        ip_info.ip.addr != 0) {
+    esp_err_t ip_err = wifi_manager_get_sta_ip_info(&ip_info);
+    if (ip_err != ESP_OK || ip_info.ip.addr == 0) {
+        memset(&ip_info, 0, sizeof(ip_info));
+        ip_err = wifi_manager_get_ap_ip_info(&ip_info);
+    }
 
+    if (ip_err == ESP_OK && ip_info.ip.addr != 0) {
         membership.imr_interface.s_addr = ip_info.ip.addr;
 
         struct in_addr multicast_interface = {
