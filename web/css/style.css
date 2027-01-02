@@ -908,7 +908,7 @@ button:disabled {
 .macro-form input, .macro-form textarea {
     width: 100%; box-sizing: border-box; padding: 9px 10px;
     border: 1px solid var(--border); border-radius: 6px;
-    color: var(--text); background: #fff; font: 13px inherit;
+    color: var(--text); background: #fff; font-size: 13px; font-family: inherit;
 }
 .macro-form textarea { font-family: monospace; resize: vertical; }
 .macro-actions { display: flex; flex-wrap: wrap; gap: 8px; }
