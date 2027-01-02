@@ -163,6 +163,17 @@ static esp_err_t load_credentials(char *ssid,
 #define WIFI_PENDING_AUTH_KEY "wifi_next_auth"
 #define WIFI_AUTH_KEY "wifi_auth"
 
+static wifi_auth_mode_t load_active_auth_mode(void)
+{
+    nvs_handle_t handle;
+    uint8_t stored_auth = (uint8_t)WIFI_AUTH_OPEN;
+    if (nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK)
+        return WIFI_AUTH_OPEN;
+    esp_err_t err = nvs_get_u8(handle, WIFI_AUTH_KEY, &stored_auth);
+    nvs_close(handle);
+    return (err == ESP_OK) ? (wifi_auth_mode_t)stored_auth : WIFI_AUTH_OPEN;
+}
+
 static esp_err_t save_pending_credentials(const char *ssid, const char *password,
                                           wifi_auth_mode_t auth_mode)
 {
@@ -971,7 +982,8 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         /* Try staged credentials first; known-good credentials remain intact
            until the candidate receives an IP address. */
         err = load_pending_credentials(saved_ssid, sizeof(saved_ssid),
-                                       saved_password, sizeof(saved_password));
+                                       saved_password, sizeof(saved_password),
+                                       &s_sta_auth_mode);
         if (err == ESP_OK && saved_ssid[0] != '\0') {
             have_credentials = true;
             s_pending_credentials = true;
@@ -982,7 +994,10 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
                          esp_err_to_name(err));
             err = load_credentials(saved_ssid, sizeof(saved_ssid),
                                    saved_password, sizeof(saved_password));
-            if (err == ESP_OK && saved_ssid[0] != '\0') have_credentials = true;
+            if (err == ESP_OK && saved_ssid[0] != '\0') {
+                have_credentials = true;
+                s_sta_auth_mode = load_active_auth_mode();
+            }
             else if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
                 ESP_LOGW(TAG, "Не вдалося прочитати Wi-Fi параметри NVS: %s",
                          esp_err_to_name(err));
@@ -1001,6 +1016,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         memcpy(sta_config.sta.password,
                saved_password,
                strlen(saved_password));
+        sta_config.sta.threshold.authmode = s_sta_auth_mode;
 
         /*
          * Є збережені параметри:
@@ -1193,10 +1209,10 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
 
     (void)json_get_string(body, "password", password, sizeof(password));
     (void)json_get_string(body, "auth_mode", auth_mode, sizeof(auth_mode));
-    (void)parse_auth_mode(auth_mode, password);
+    wifi_auth_mode_t selected_auth = parse_auth_mode(auth_mode, password);
 
     /* Save as pending. It becomes the active configuration only after DHCP. */
-    esp_err_t err = save_pending_credentials(ssid, password);
+    esp_err_t err = save_pending_credentials(ssid, password, selected_auth);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Не вдалося зберегти тимчасові Wi-Fi параметри: %s",
                  esp_err_to_name(err));
@@ -1352,7 +1368,7 @@ static esp_err_t save_post_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    esp_err_t err = save_pending_credentials(ssid, password);
+    esp_err_t err = save_pending_credentials(ssid, password, parse_auth_mode(NULL, password));
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to save credentials");
         return ESP_FAIL;
