@@ -39,17 +39,6 @@ static void notify_event(wifi_manager_event_t event)
     }
 }
 
-static bool wifi_is_ap_mode_active(void)
-{
-    wifi_mode_t mode = WIFI_MODE_NULL;
-
-    if (esp_wifi_get_mode(&mode) != ESP_OK) {
-        return false;
-    }
-
-    return mode == WIFI_MODE_AP;
-}
-
 bool wifi_manager_is_connected(void)
 {
     return s_sta_connected;
@@ -164,43 +153,6 @@ static esp_err_t load_credentials(char *ssid,
     }
 
     nvs_close(handle);
-
-    return err;
-}
-
-static esp_err_t save_credentials(const char *ssid, const char *password)
-{
-    nvs_handle_t handle;
-    esp_err_t err;
-
-    if (!ssid || !password || ssid[0] == '\0') {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
-
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "NVS open: %s", esp_err_to_name(err));
-        return err;
-    }
-
-    err = nvs_set_str(handle, WIFI_MANAGER_NVS_SSID_KEY, ssid);
-
-    if (err == ESP_OK) {
-        err = nvs_set_str(handle, WIFI_MANAGER_NVS_PASS_KEY, password);
-    }
-
-    if (err == ESP_OK) {
-        err = nvs_commit(handle);
-    }
-
-    nvs_close(handle);
-
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG,
-                 "Не вдалося зберегти Wi-Fi параметри: %s",
-                 esp_err_to_name(err));
-    }
 
     return err;
 }
@@ -441,53 +393,6 @@ static bool json_get_string(const char *json,
     out[out_len] = '\0';
 
     return true;
-}
-
-static bool json_get_bool(const char *json,
-                          const char *key,
-                          bool default_value)
-{
-    char pattern[64];
-    const char *p;
-
-    if (!json || !key) {
-        return default_value;
-    }
-
-    if (snprintf(pattern, sizeof(pattern), "\"%s\"", key) >=
-        (int)sizeof(pattern)) {
-        return default_value;
-    }
-
-    p = strstr(json, pattern);
-
-    if (!p) {
-        return default_value;
-    }
-
-    p += strlen(pattern);
-
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
-        ++p;
-    }
-
-    if (*p++ != ':') {
-        return default_value;
-    }
-
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
-        ++p;
-    }
-
-    if (strncmp(p, "true", 4) == 0) {
-        return true;
-    }
-
-    if (strncmp(p, "false", 5) == 0) {
-        return false;
-    }
-
-    return default_value;
 }
 
 static bool read_request_body(httpd_req_t *req,
