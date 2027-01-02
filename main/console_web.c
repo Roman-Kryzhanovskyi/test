@@ -6,7 +6,6 @@
 
 #include "console_web.h"
 #include "grbl.h"
-#include "upper_gcode.h"
 #include "cJSON.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -117,7 +116,7 @@ static esp_err_t console_execute_prepared(const char *source, cJSON *lines)
     }
 
     upper_gcode_result_t prepared;
-    esp_err_t err = upper_gcode_prepare(source, &prepared);
+    esp_err_t err = grbl_prepare_upper(source, &prepared);
     if (err != ESP_OK) return err;
     for (size_t i = 0; i < prepared.count; ++i) {
         char command[UPPER_GCODE_COMMAND_SIZE + 2];
