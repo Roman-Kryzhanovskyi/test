@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "uart1.c"
         "grbl.c"
+        "gcode_parser.c"
     INCLUDE_DIRS 
         "."
     PRIV_REQUIRES
