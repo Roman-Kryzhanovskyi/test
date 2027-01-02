@@ -316,7 +316,11 @@ function startDeviceReconnectMonitor() {
                     statusText.textContent = "Нову мережу перевірено успішно";
                     details.textContent = "ESP32 завершує перезапуск у звичайному режимі STA. Якщо комп’ютер або телефон ще підключений до Plotter_Setup, перемкніть його на нову Wi-Fi мережу.";
                 } else if (state.ap_enabled) {
+                    const retryCountDraft = document.getElementById("wifi-max-retries").value;
+                    const retryDelayDraft = document.getElementById("wifi-retry-delay").value;
                     await refreshWifiStatus();
+                    document.getElementById("wifi-max-retries").value = retryCountDraft;
+                    document.getElementById("wifi-retry-delay").value = retryDelayDraft;
                     statusText.textContent = "Не вдалося підключитися до вибраної мережі";
                     details.textContent = "Точка доступу Plotter_Setup залишається активною. Можна просканувати мережі та спробувати інші параметри.";
                     isRestarting = false;
