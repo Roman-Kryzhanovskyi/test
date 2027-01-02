@@ -851,11 +851,17 @@ static void wifi_event_handler(void *argument,
                  s_connected_ssid,
                  s_sta_ip);
 
-        if (s_pending_credentials) {
+        if (s_pending_credentials && !s_restart_after_promotion) {
             esp_err_t promote_err = promote_pending_credentials();
             if (promote_err == ESP_OK) {
                 s_pending_credentials = false;
-                ESP_LOGI(TAG, "Нові Wi-Fi параметри підтверджено та збережено");
+                s_restart_after_promotion = true;
+                ESP_LOGI(TAG, "Нові Wi-Fi параметри підтверджено; перезапуск у чистому STA режимі");
+                if (xTaskCreate(restart_after_wifi_config_task,
+                                "wifi_sta_restart", 2048, NULL, 5, NULL) != pdPASS) {
+                    ESP_LOGE(TAG, "Не вдалося створити задачу перезапуску після підтвердження Wi-Fi");
+                    esp_restart();
+                }
             } else {
                 ESP_LOGE(TAG, "Підключення є, але не вдалося підтвердити нові параметри в NVS: %s",
                          esp_err_to_name(promote_err));
