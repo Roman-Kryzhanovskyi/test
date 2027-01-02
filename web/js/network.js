@@ -42,13 +42,14 @@ function renderWifiStatus(data) {
     } else if (scanHint && !apOnly && scanHint.textContent.includes("режимі точки доступу")) {
         scanHint.textContent = "Натисніть для пошуку доступних мереж";
     }
+    if (ssidSelect && ![...ssidSelect.options].some(option => option.value === "__manual__")) {
+        const option = document.createElement("option");
+        option.value = "__manual__";
+        option.textContent = "Ввести назву мережі вручну";
+        ssidSelect.appendChild(option);
+    }
+
     if (apOnly) {
-        if (![...ssidSelect.options].some(option => option.value === "__manual__")) {
-            const option = document.createElement("option");
-            option.value = "__manual__";
-            option.textContent = "Ввести назву мережі вручну";
-            ssidSelect.appendChild(option);
-        }
         ssidSelect.value = "__manual__";
         ssidSelect.disabled = true;
         manualField.classList.remove("wifi-hidden");
