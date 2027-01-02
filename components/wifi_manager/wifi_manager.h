@@ -71,6 +71,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
 esp_err_t wifi_manager_register_http_handlers(httpd_handle_t server);
 bool wifi_manager_is_connected(void);
 bool wifi_manager_is_ap_active(void);
+bool wifi_manager_is_setup_mode(void);
 esp_err_t wifi_manager_get_status(wifi_manager_status_t *status);
 esp_err_t wifi_manager_get_sta_ip_info(esp_netif_ip_info_t *ip_info);
 esp_err_t wifi_manager_get_ap_ip_info(esp_netif_ip_info_t *ip_info);
