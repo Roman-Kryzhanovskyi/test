@@ -25,7 +25,6 @@
 #define WIFI_MANAGER_AP_PASSWORD "12345678"
 #define WIFI_MANAGER_MAX_STA_RETRIES 5
 #define WIFI_MANAGER_RETRY_DELAY_MS 1000
-#define WIFI_MANAGER_KEEP_AP_AFTER_CONNECT 0
 #define WIFI_MANAGER_AP_MAX_CONNECTIONS 4
 
 /* Параметри сховища Wi-Fi. Використовуються всередині wifi_manager.c. */
@@ -53,7 +52,6 @@ typedef struct {
     const char *ap_password;
     uint8_t max_sta_retries;
     uint32_t retry_delay_ms;
-    bool keep_ap_after_connect;
     uint8_t ap_max_connections;
 } wifi_manager_config_t;
 
