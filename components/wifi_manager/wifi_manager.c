@@ -1431,7 +1431,8 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
                  sizeof(response),
                  "{\"connected\":%s,\"ssid\":\"%s\","
                  "\"ip\":\"%s\",\"rssi\":null,\"ap_enabled\":%s,"
-                 "\"ap_ssid\":\"%s\",\"max_retries\":%u,\"retry_delay_ms\":%u}",
+                 "\"ap_ssid\":\"%s\",\"max_retries\":%u,\"retry_delay_ms\":%u,"
+                 "\"checking\":%s,\"attempt\":%u}",
                  status.sta_connected ? "true" : "false",
                  escaped_ssid,
                  status.ip,
