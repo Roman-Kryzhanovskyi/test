@@ -11,8 +11,6 @@ static bool s_initialized;
 static volatile bool s_sta_connected;
 static volatile bool s_ap_started;
 static volatile bool s_sta_configured;
-static volatile bool s_manual_disconnect;
-static volatile bool s_reconfiguring;
 static volatile bool s_pending_credentials;
 static wifi_auth_mode_t s_sta_auth_mode = WIFI_AUTH_OPEN;
 static uint8_t s_ap_max_connections = WIFI_MANAGER_AP_MAX_CONNECTIONS;
@@ -529,7 +527,7 @@ static void switch_to_ap_mode(void)
 {
     esp_err_t err;
 
-    if (s_manual_disconnect || s_reconfiguring || s_sta_connected) {
+    if (s_sta_connected) {
         return;
     }
 
@@ -578,8 +576,7 @@ static void reconnect_task(void *argument)
 
     vTaskDelay(pdMS_TO_TICKS(s_retry_delay_ms));
 
-    if (s_manual_disconnect || s_reconfiguring || s_sta_connected ||
-        !s_sta_configured) {
+    if (s_sta_connected || !s_sta_configured) {
         s_reconnect_event_pending = false;
         s_reconnect_task_running = false;
         vTaskDelete(NULL);
@@ -685,9 +682,7 @@ static void wifi_event_handler(void *argument,
     if (event_base == WIFI_EVENT &&
         event_id == WIFI_EVENT_STA_START) {
 
-        if (s_sta_configured &&
-            !s_manual_disconnect &&
-            !s_reconfiguring) {
+        if (s_sta_configured) {
 
             /*
              * Перша спроба враховується в загальному ліміті.
@@ -773,8 +768,6 @@ static void wifi_event_handler(void *argument,
         }
         portEXIT_CRITICAL(&s_status_mux);
 
-        s_manual_disconnect = false;
-        s_reconfiguring = false;
         s_retry_count = 0;
 
         ESP_LOGI(TAG,
@@ -907,8 +900,6 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
 
     s_sta_connected = false;
     s_sta_configured = false;
-    s_manual_disconnect = false;
-    s_reconfiguring = false;
     s_reconnect_task_running = false;
     s_reconnect_event_pending = false;
     s_retry_count = 0;
