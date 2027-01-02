@@ -59,11 +59,10 @@ esp_err_t mdns_start(bool hpgl_enabled, bool grbl_enabled)
         );
 
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "HPGL service: %s", esp_err_to_name(err));
-            mdns_free();
-            return err;
+            ESP_LOGE(TAG, "HPGL service unavailable: %s", esp_err_to_name(err));
+        } else {
+            ESP_LOGI(TAG, "Оголошено HPGL-сервіс на TCP/%u", PRINT_PORT);
         }
-        ESP_LOGI(TAG, "Оголошено HPGL-сервіс на TCP/%u", PRINT_PORT);
     }
 
     if (grbl_enabled) {
@@ -77,11 +76,10 @@ esp_err_t mdns_start(bool hpgl_enabled, bool grbl_enabled)
         );
 
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "GRBL service: %s", esp_err_to_name(err));
-            mdns_free();
-            return err;
+            ESP_LOGE(TAG, "GRBL service unavailable: %s", esp_err_to_name(err));
+        } else {
+            ESP_LOGI(TAG, "Оголошено GRBL-сервіс на TCP/%u", GRBL_PORT);
         }
-        ESP_LOGI(TAG, "Оголошено GRBL-сервіс на TCP/%u", GRBL_PORT);
     }
 
     err = mdns_service_add("Plotter Web", "_http", "_tcp", HTTP_PORT, NULL, 0);
