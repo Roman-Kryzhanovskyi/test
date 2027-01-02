@@ -110,7 +110,7 @@ esp_err_t web_server_start(httpd_handle_t *server)
 {
 #if !HTTP_ENABLE
     ESP_LOGE(TAG, "HTTP-сервер вимкнено конфігурацією");
-    return ESP_OK;
+    return ESP_ERR_NOT_SUPPORTED;
 #else
     if (!server) return ESP_ERR_INVALID_ARG;
     httpd_handle_t http_server = NULL;
@@ -157,7 +157,6 @@ esp_err_t web_server_start(httpd_handle_t *server)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Не вдалося зареєструвати HTTP handlers: %s", esp_err_to_name(err));
         httpd_stop(http_server);
-        return err;
         return err;
     }
 
