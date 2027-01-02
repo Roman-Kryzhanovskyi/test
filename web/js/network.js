@@ -306,12 +306,16 @@ function startDeviceReconnectMonitor() {
             if (response.ok) {
                 const state = await response.json();
 
-                if (state.connected) {
+                if (state.checking) {
+                    statusText.textContent = "Перевіряю підключення до нової мережі...";
+                    details.textContent = "Спроба " + state.attempt + " із " + state.max_retries +
+                        ". Точка доступу залишається доступною до завершення перевірки.";
+                } else if (state.connected) {
                     candidateVerified = true;
                     candidateIp = state.ip || candidateIp;
                     statusText.textContent = "Нову мережу перевірено успішно";
                     details.textContent = "ESP32 завершує перезапуск у звичайному режимі STA. Якщо комп’ютер або телефон ще підключений до Plotter_Setup, перемкніть його на нову Wi-Fi мережу.";
-                } else if (state.ap_enabled && !state.checking) {
+                } else if (state.ap_enabled) {
                     await refreshWifiStatus();
                     statusText.textContent = "Не вдалося підключитися до вибраної мережі";
                     details.textContent = "Точка доступу Plotter_Setup залишається активною. Можна просканувати мережі та спробувати інші параметри.";
@@ -319,10 +323,6 @@ function startDeviceReconnectMonitor() {
                     button.disabled = false;
                     document.getElementById("btn-scan").disabled = false;
                     return;
-                } else if (state.checking) {
-                    statusText.textContent = "Перевіряю підключення до нової мережі...";
-                    details.textContent = "Спроба " + state.attempt + " із " + state.max_retries +
-                        ". Точка доступу залишається доступною до завершення перевірки.";
                 }
             }
         } catch (_) {
