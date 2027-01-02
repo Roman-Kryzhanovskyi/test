@@ -385,8 +385,9 @@ void tcp_9101_stop(void)
     s_stop_requested = true;
     if (s_listener_socket >= 0) shutdown(s_listener_socket, SHUT_RDWR);
     if (s_client_socket >= 0) shutdown(s_client_socket, SHUT_RDWR);
-    for (int i = 0; i < 50 && s_started; ++i
+    for (int i = 0; i < 50 && s_started; ++i) {
         vTaskDelay(pdMS_TO_TICKS(100));
+    }
 }
 
 bool tcp_9101_is_stopped(void)
