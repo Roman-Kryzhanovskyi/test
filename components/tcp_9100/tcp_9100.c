@@ -6,10 +6,18 @@ static uint32_t s_task_stack_size;
 static uint32_t s_task_priority;
 static uint32_t s_rx_buffer_size;
 static char *s_rx_buffer;
-static bool s_task_started;
+static volatile bool s_task_started;
+static SemaphoreHandle_t s_start_sem;
+static esp_err_t s_start_result = ESP_FAIL;
 static TaskHandle_t s_task_handle;
 static int s_listen_socket = -1;
-static bool s_stop_requested;
+static volatile bool s_stop_requested;
+
+static void signal_start_result(esp_err_t result)
+{
+    s_start_result = result;
+    if (s_start_sem) xSemaphoreGive(s_start_sem);
+}
 
 static void tcp_print_server_task(void *argument)
 {
@@ -28,6 +36,7 @@ static void tcp_print_server_task(void *argument)
                  (unsigned)s_print_port, errno);
         s_task_started = false;
         s_task_handle = NULL;
+        signal_start_result(ESP_FAIL);
         free(s_rx_buffer);
         s_rx_buffer = NULL;
         vTaskDelete(NULL);
@@ -51,6 +60,7 @@ static void tcp_print_server_task(void *argument)
         close(listen_sock);
         s_task_started = false;
         s_task_handle = NULL;
+        signal_start_result(ESP_FAIL);
         free(s_rx_buffer);
         s_rx_buffer = NULL;
         vTaskDelete(NULL);
@@ -63,12 +73,14 @@ static void tcp_print_server_task(void *argument)
         close(listen_sock);
         s_task_started = false;
         s_task_handle = NULL;
+        signal_start_result(ESP_FAIL);
         free(s_rx_buffer);
         s_rx_buffer = NULL;
         vTaskDelete(NULL);
         return;
     }
 
+    signal_start_result(ESP_OK);
     ESP_LOGI(TAG, "Сервер TCP/%u запущено",
              (unsigned)s_print_port);
 
@@ -146,6 +158,14 @@ esp_err_t tcp_9100_start(const printer_tcp_config_t *config)
     s_rx_buffer = malloc(s_rx_buffer_size);
     if (!s_rx_buffer) return ESP_ERR_NO_MEM;
 
+    if (!s_start_sem) s_start_sem = xSemaphoreCreateBinary();
+    if (!s_start_sem) {
+        free(s_rx_buffer);
+        s_rx_buffer = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    (void)xSemaphoreTake(s_start_sem, 0);
+    s_start_result = ESP_FAIL;
     s_stop_requested = false;
     s_task_started = true;
     const BaseType_t result = xTaskCreate(tcp_print_server_task,
@@ -160,7 +180,11 @@ esp_err_t tcp_9100_start(const printer_tcp_config_t *config)
         return ESP_ERR_NO_MEM;
     }
 
-    return ESP_OK;
+    if (xSemaphoreTake(s_start_sem, pdMS_TO_TICKS(3000)) != pdTRUE) {
+        tcp_9100_stop();
+        return ESP_ERR_TIMEOUT;
+    }
+    return s_start_result;
 }
 
 void tcp_9100_stop(void)
