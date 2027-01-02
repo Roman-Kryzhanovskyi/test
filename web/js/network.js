@@ -82,7 +82,9 @@ function renderWifiStatus(data) {
         box.classList.remove("connected");
         textElement.textContent = "Не підключено до мережі";
         detailsElement.textContent =
-            data && data.ap_enabled ? "Точка доступу активна" : "Точка доступу вимкнена";
+            data && data.ap_enabled
+                ? "Точка доступу активна: " + (data.ap_ssid || "Plotter_Setup") + ". Введіть SSID потрібної мережі вручну."
+                : "Точка доступу вимкнена";
     }
 
     updateActionButtonLabel();
