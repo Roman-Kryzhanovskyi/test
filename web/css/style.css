@@ -486,8 +486,7 @@ button:disabled {
 
 .console-connect-btn { min-width: 150px; }
 
-.console-connection-state,
-.console-status-indicator {
+.console-connection-state {
     display: inline-flex;
     align-items: center;
     gap: 8px;
