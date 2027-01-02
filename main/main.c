@@ -119,7 +119,9 @@ static esp_err_t start_network_services(void)
     bool hpgl_enabled = false;
     bool grbl_enabled = false;
 
-    if (s_grbl_initialized) {
+    if (wifi_manager_is_ap_active()) {
+        ESP_LOGI(TAG, "AP/setup mode: printer TCP and discovery services are intentionally disabled");
+    } else if (s_grbl_initialized) {
         esp_err_t tcp_9100_err = tcp_9100_start(&s_printer_tcp_config);
         if (tcp_9100_err == ESP_OK) {
             hpgl_enabled = true;
@@ -133,13 +135,13 @@ static esp_err_t start_network_services(void)
         } else {
             ESP_LOGE(TAG, "TCP 9101 unavailable: %s", esp_err_to_name(tcp_9101_err));
         }
-    } else {
-        ESP_LOGE(TAG, "GRBL unavailable; machine TCP listeners are disabled");
-    }
 
-    err = printer_start(s_http_server, hpgl_enabled, grbl_enabled);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Discovery services unavailable: %s", esp_err_to_name(err));
+        err = printer_start(s_http_server, hpgl_enabled, grbl_enabled);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Discovery services unavailable: %s", esp_err_to_name(err));
+        }
+    } else {
+        ESP_LOGE(TAG, "GRBL unavailable; machine TCP listeners and printer discovery are disabled");
     }
 
     s_services_started = true;
