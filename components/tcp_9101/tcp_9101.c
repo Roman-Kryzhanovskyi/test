@@ -29,7 +29,7 @@
 static const char *TAG = "TCP_9101";
 static volatile bool s_started;
 static volatile bool s_stop_requested;
-static int s_listener_socket = -1;
+static volatile int s_listener_socket = -1;
 static SemaphoreHandle_t s_start_sem;
 static SemaphoreHandle_t s_stop_sem;
 static esp_err_t s_start_result = ESP_FAIL;
