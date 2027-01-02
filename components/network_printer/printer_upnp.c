@@ -456,8 +456,8 @@ static void upnp_ssdp_task(void *argument)
                      &ttl, sizeof(ttl));
 
     struct timeval timeout = {
-        .tv_sec = 10,
-        .tv_usec = 0
+        .tv_sec = 0,
+        .tv_usec = 500000
     };
 
     (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
