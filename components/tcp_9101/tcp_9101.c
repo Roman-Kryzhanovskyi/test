@@ -169,7 +169,6 @@ static void serve_client(int sock)
 
     if (acknowledged_mode && !commands) {
         close_client(sock, responses, GRBL_OWNER_TCP_9101, true);
-        close(sock);
         return;
     }
 
