@@ -212,27 +212,15 @@ static void serve_client(int sock)
                     if (ch == '\r') continue;
                     if (ch == '\n') {
                         if (line_length > 0) {
-                            grbl_line_t cmd;
-                            memcpy(cmd.line, line, line_length);
-                            cmd.line[line_length] = '\n';
-                            cmd.line[line_length + 1] = '\0';
+                            line[line_length] = '\0';
                             /*
-                             * Preserve byte-stream order: dispatch the first
-                             * complete command immediately before processing
-                             * later realtime bytes from this same TCP packet.
+                             * Prepare macro expansion before queueing. Each
+                             * generated line waits for its own GRBL "ok".
                              */
-                            if (!command_in_flight &&
-                                uxQueueMessagesWaiting(commands) == 0) {
-                                size_t command_length = strlen(cmd.line);
-                                if (grbl_send_data(GRBL_OWNER_TCP_9101,
-                                                   (const uint8_t *)cmd.line,
-                                                   command_length) != ESP_OK) {
-                                    failed = true;
-                                } else {
-                                    command_in_flight = true;
-                                }
-                            } else if (xQueueSend(commands, &cmd, 0) != pdTRUE) {
-                                ESP_LOGE(TAG, "Command queue overflow");
+                            if (!prepare_and_queue_line(commands,
+                                                        &command_in_flight,
+                                                        line)) {
+                                ESP_LOGE(TAG, "Command preparation/queue failed");
                                 failed = true;
                             }
                         }
