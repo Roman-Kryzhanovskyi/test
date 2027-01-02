@@ -1169,7 +1169,6 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
     char auth_mode[24] = {0};
 
     char escaped_ssid[96];
-    char escaped_ap_ssid[96];
     char response[384];
 
     wifi_config_t sta_config;
