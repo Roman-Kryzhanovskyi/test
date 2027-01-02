@@ -47,6 +47,7 @@
 #include "grbl.h"
 #include "grbl_web.h"
 #include "console_web.h"
+#include "macros_web.h"
 
 #include "uart1.h"
 
@@ -231,6 +232,7 @@ static esp_err_t start_webserver(void)
         { .uri = "/css/style.css", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/app.js", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/console.js", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/js/macros.js", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/images/icon.ico", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/index.js", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/network.js", .method = HTTP_GET, .handler = static_file_get_handler },
@@ -244,6 +246,7 @@ static esp_err_t start_webserver(void)
     if (err == ESP_OK) err = wifi_manager_register_http_handlers(s_http_server);
     if (err == ESP_OK) err = grbl_web_register_http_handlers(s_http_server);
     if (err == ESP_OK) err = console_web_register_http_handlers(s_http_server);
+    if (err == ESP_OK) err = macros_web_register_http_handlers(s_http_server);
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Не вдалося зареєструвати HTTP handlers: %s", esp_err_to_name(err));
