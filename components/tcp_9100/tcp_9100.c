@@ -1,3 +1,4 @@
+#include "freertos/semphr.h"
 #include "tcp_9100.h"
 
 static const char *TAG = "PRINTER_TCP";
