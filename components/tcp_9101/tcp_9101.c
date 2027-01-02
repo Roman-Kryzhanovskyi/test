@@ -17,7 +17,6 @@
 #include "esp_log.h"
 #include "tcp_9101.h"
 #include "grbl.h"
-#include "upper_gcode.h"
 
 #define TCP_9101_PORT          9101
 #define TCP_9101_BUFFER_SIZE   512
@@ -99,7 +98,7 @@ static bool prepare_and_queue_line(QueueHandle_t commands,
     }
 
     upper_gcode_result_t prepared;
-    if (upper_gcode_prepare(line, &prepared) != ESP_OK) {
+    if (grbl_prepare_upper(line, &prepared) != ESP_OK) {
         ESP_LOGW(TAG, "Invalid or unsupported upper G-code block: %s", line);
         return false;
     }
