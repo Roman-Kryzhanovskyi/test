@@ -106,74 +106,57 @@ static esp_err_t start_network_services(void)
     if (!wifi_manager_is_connected() && !wifi_manager_is_ap_active())
         return ESP_ERR_INVALID_STATE;
 
-    esp_err_t err;
+    /* Keep the configuration UI available even if an optional machine
+       listener or printer-discovery service cannot start. */
+    esp_err_t err = web_server_start(&s_http_server);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "HTTP server start: %s", esp_err_to_name(err));
+        return err;
+    }
 
-    /* GRBL is initialized once before Wi-Fi. If hardware initialization
-       failed, keep the network UI available but do not expose machine ports. */
     if (s_grbl_initialized) {
-        /* Each start function returns only after its listener is bound/listening. */
-        err = tcp_9100_start(&s_printer_tcp_config);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "TCP 9100 start: %s", esp_err_to_name(err));
-            goto rollback;
+        esp_err_t tcp_9100_err = tcp_9100_start(&s_printer_tcp_config);
+        if (tcp_9100_err != ESP_OK) {
+            ESP_LOGE(TAG, "TCP 9100 unavailable: %s", esp_err_to_name(tcp_9100_err));
         }
 
-        err = tcp_9101_start();
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "TCP 9101 start: %s", esp_err_to_name(err));
-            goto rollback;
+        esp_err_t tcp_9101_err = tcp_9101_start();
+        if (tcp_9101_err != ESP_OK) {
+            ESP_LOGE(TAG, "TCP 9101 unavailable: %s", esp_err_to_name(tcp_9101_err));
+        }
+
+        if (tcp_9100_err == ESP_OK && tcp_9101_err == ESP_OK) {
+            err = printer_start(s_http_server);
+            if (err != ESP_OK) {
+                ESP_LOGE(TAG, "Printer discovery unavailable: %s",
+                         esp_err_to_name(err));
+            }
+        } else {
+            ESP_LOGW(TAG, "Printer discovery skipped because a machine TCP listener failed");
         }
     } else {
         ESP_LOGE(TAG, "GRBL unavailable; TCP 9100/9101 and printer discovery are disabled");
     }
 
-    if (!s_http_server) {
-        err = web_server_start(&s_http_server);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "HTTP server start: %s", esp_err_to_name(err));
-            goto rollback;
-        }
-    }
-
-    if (!s_http_server) {
-        err = ESP_ERR_INVALID_STATE;
-        ESP_LOGE(TAG, "HTTP server is required by the printer discovery service");
-        goto rollback;
-    }
-
-    if (s_grbl_initialized) {
-        err = printer_start(s_http_server);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "Printer discovery start: %s", esp_err_to_name(err));
-            goto rollback;
-        }
-    }
-
     s_services_started = true;
-    ESP_LOGI(TAG, "Network services started");
+    ESP_LOGI(TAG, "HTTP management interface started; optional services checked");
     print_memory_stats();
     return ESP_OK;
-
-rollback:
-    stop_network_services();
-    return err;
 }
-
 static void stop_network_services(void)
 {
-    /* Reverse startup order. Stop discovery before its HTTP endpoints. */
+    /* Reverse startup order: discovery, machine listeners, then HTTP. */
     printer_stop();
-
-    if (s_http_server) {
-        web_server_stop(&s_http_server);
-    }
-
     tcp_9101_stop();
     tcp_9100_stop();
 
     for (int attempt = 0; attempt < 50; ++attempt) {
         if (tcp_9101_is_stopped() && tcp_9100_is_stopped()) break;
         vTaskDelay(pdMS_TO_TICKS(100));
+    }
+
+    if (s_http_server) {
+        web_server_stop(&s_http_server);
     }
 
     if (s_services_started) {
