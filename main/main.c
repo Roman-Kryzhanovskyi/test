@@ -12,7 +12,7 @@
 // --- HTTP SERVER ---
 #define HTTP_ENABLE                           1     // 1 - увімкнено, 0 - вимкнено
 #define HTTP_SERVER_PORT                      80
-#define HTTP_SERVER_MAX_URI_HANDLERS          40
+#define HTTP_SERVER_MAX_URI_HANDLERS          48
 #define HTTP_SERVER_LRU_PURGE                 1
 
 /* ========================================================================== */
