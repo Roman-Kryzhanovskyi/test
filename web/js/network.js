@@ -27,6 +27,32 @@ function updateActionButtonLabel() {
 }
 
 function renderWifiStatus(data) {
+    const apOnly = !!(data && data.ap_enabled && !data.connected);
+    const scanButton = document.getElementById("btn-scan");
+    const scanHint = document.getElementById("scan-hint");
+    const ssidSelect = document.getElementById("wifi-ssid-select");
+    const manualField = document.getElementById("manual-ssid-field");
+
+    if (scanButton) scanButton.disabled = apOnly;
+    if (scanHint && apOnly) {
+        scanHint.textContent = "У режимі точки доступу сканування вимкнене — введіть SSID вручну.";
+    } else if (scanHint && !apOnly && scanHint.textContent.includes("режимі точки доступу")) {
+        scanHint.textContent = "Натисніть для пошуку доступних мереж";
+    }
+    if (apOnly) {
+        if (![...ssidSelect.options].some(option => option.value === "__manual__")) {
+            const option = document.createElement("option");
+            option.value = "__manual__";
+            option.textContent = "Ввести назву мережі вручну";
+            ssidSelect.appendChild(option);
+        }
+        ssidSelect.value = "__manual__";
+        ssidSelect.disabled = true;
+        manualField.classList.remove("wifi-hidden");
+    } else if (ssidSelect) {
+        ssidSelect.disabled = false;
+    }
+
     const topStatus = document.getElementById("network-top-status");
     if (topStatus) {
         const active = !!(data && (data.connected || data.ap_enabled));
@@ -177,16 +203,78 @@ async function connectWifi() {
         return;
     }
 
+    const button = document.getElementById("btn-action");
+    const statusText = document.getElementById("status-text");
+    const details = document.getElementById("status-details");
+    button.disabled = true;
+    statusText.textContent = "Зберігаю параметри мережі...";
+    details.textContent = "Після збереження ESP32 перезавантажиться та перевірить підключення.";
+
     try {
         const response = await fetch("/api/wifi/connect", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ssid, password, auth_mode: authMode })
         });
-        renderWifiStatus(await response.json());
+        const result = await response.json();
+        if (!response.ok || !result.ok) {
+            throw new Error(result.error || "Не вдалося зберегти параметри");
+        }
+
+        statusText.textContent = "Параметри збережено. Пристрій перезапускається...";
+        details.textContent = "Після запуску ESP32 перевірить мережу «" + (result.ssid || ssid) +
+            "». Підключіть цей пристрій до тієї самої Wi-Fi мережі, якщо він ще не підключений.";
+        document.getElementById("wifi-status").classList.remove("connected");
+        startDeviceReconnectMonitor();
     } catch (error) {
-        console.log("Помилка запиту підключення");
+        statusText.textContent = "Не вдалося зберегти параметри мережі";
+        details.textContent = error.message || "Перевірте з'єднання та повторіть спробу.";
+        button.disabled = false;
     }
+}
+
+function startDeviceReconnectMonitor() {
+    const button = document.getElementById("btn-action");
+    const statusText = document.getElementById("status-text");
+    const details = document.getElementById("status-details");
+    const candidates = ["http://plotter.local/", window.location.origin + "/"];
+    const uniqueCandidates = [...new Set(candidates)];
+    const startedAt = Date.now();
+
+    button.disabled = true;
+
+    async function probe(url) {
+        try {
+            await fetch(url + (url.includes("?") ? "&" : "?") + "probe=" + Date.now(), {
+                mode: "no-cors",
+                cache: "no-store"
+            });
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async function retry() {
+        for (const url of uniqueCandidates) {
+            if (await probe(url)) {
+                statusText.textContent = "Пристрій знову доступний";
+                details.textContent = "Відкриваю вебінтерфейс...";
+                window.location.replace(url);
+                return;
+            }
+        }
+
+        if (Date.now() - startedAt < 90000) {
+            setTimeout(retry, 2500);
+        } else {
+            statusText.textContent = "Очікування завершено";
+            details.textContent = "Якщо ESP32 підключився до нової мережі, підключіть комп’ютер або телефон до неї та відкрийте http://plotter.local. Якщо мережа не підійшла, підключіться до точки доступу Plotter_Setup і відкрийте 192.168.4.1.";
+            button.disabled = false;
+        }
+    }
+
+    setTimeout(retry, 7000);
 }
 
 async function disconnectWifi() {
