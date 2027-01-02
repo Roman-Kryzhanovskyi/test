@@ -218,11 +218,14 @@ static esp_err_t send_handler(httpd_req_t *req)
         cJSON_Delete(root);
         return send_error(req, "400 Bad Request", "invalid_parameters");
     }
+    char command[130];
     size_t len = strlen(cmd->valuestring);
     if (!len || len > 127 || strchr(cmd->valuestring, '\r') || strchr(cmd->valuestring, '\n')) {
         cJSON_Delete(root);
         return send_error(req, "400 Bad Request", "invalid_command");
     }
+    memcpy(command, cmd->valuestring, len);
+    command[len] = '\0';
     uint32_t requested = (uint32_t)sid->valuedouble;
     cJSON_Delete(root);
 
@@ -239,7 +242,7 @@ static esp_err_t send_handler(httpd_req_t *req)
     s_last_activity = xTaskGetTickCount();
     xSemaphoreGive(s_mutex);
     xQueueReset(s_lines);
-    esp_err_t tx = console_execute_prepared(cmd->valuestring, lines);
+    esp_err_t tx = console_execute_prepared(command, lines);
     esp_err_t result = tx;
     const char *status = tx != ESP_OK ? "send_error" :
                          result == ESP_OK ? "ok" :
