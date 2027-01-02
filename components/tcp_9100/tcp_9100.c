@@ -11,7 +11,7 @@ static volatile bool s_task_started;
 static SemaphoreHandle_t s_start_sem;
 static esp_err_t s_start_result = ESP_FAIL;
 static TaskHandle_t s_task_handle;
-static int s_listen_socket = -1;
+static volatile int s_listen_socket = -1;
 static volatile int s_client_socket = -1;
 static volatile bool s_stop_requested;
 
