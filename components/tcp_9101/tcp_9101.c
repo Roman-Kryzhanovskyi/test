@@ -14,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "esp_log.h"
 #include "tcp_9101.h"
 #include "grbl.h"
@@ -26,7 +27,12 @@
 #define TCP_9101_TASK_PRIORITY 5
 
 static const char *TAG = "TCP_9101";
-static bool s_started;
+static volatile bool s_started;
+static volatile bool s_stop_requested;
+static int s_listener_socket = -1;
+static SemaphoreHandle_t s_start_sem;
+static SemaphoreHandle_t s_stop_sem;
+static esp_err_t s_start_result = ESP_FAIL;
 
 typedef struct {
     char line[TCP_9101_LINE_SIZE];
@@ -169,7 +175,7 @@ static void serve_client(int sock)
     ESP_LOGI(TAG, "Client connected; mode=%s",
              acknowledged_mode ? "line/ACK" : "transparent");
 
-    while (!failed) {
+    while (!failed && !s_stop_requested) {
         fd_set read_set;
         FD_ZERO(&read_set);
         FD_SET(sock, &read_set);
@@ -288,7 +294,10 @@ static void tcp_9101_server_task(void *argument)
     int listener = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
     if (listener < 0) {
         ESP_LOGE(TAG, "socket failed: errno=%d", errno);
+        s_start_result = ESP_FAIL;
         s_started = false;
+        xSemaphoreGive(s_start_sem);
+        xSemaphoreGive(s_stop_sem);
         vTaskDelete(NULL);
         return;
     }
@@ -299,17 +308,25 @@ static void tcp_9101_server_task(void *argument)
         listen(listener, 1) < 0) {
         ESP_LOGE(TAG, "Cannot listen on port %d: errno=%d", TCP_9101_PORT, errno);
         close(listener);
+        s_start_result = ESP_FAIL;
         s_started = false;
+        xSemaphoreGive(s_start_sem);
+        xSemaphoreGive(s_stop_sem);
         vTaskDelete(NULL);
         return;
     }
 
+    s_listener_socket = listener;
+    s_start_result = ESP_OK;
+    xSemaphoreGive(s_start_sem);
     ESP_LOGI(TAG, "TCP server listening on port %d", TCP_9101_PORT);
-    for (;;) {
+
+    while (!s_stop_requested) {
         struct sockaddr_storage peer;
         socklen_t peer_len = sizeof(peer);
         int sock = accept(listener, (struct sockaddr *)&peer, &peer_len);
         if (sock < 0) {
+            if (s_stop_requested) break;
             if (errno == EINTR) continue;
             ESP_LOGW(TAG, "accept failed: errno=%d", errno);
             vTaskDelay(pdMS_TO_TICKS(100));
@@ -317,17 +334,55 @@ static void tcp_9101_server_task(void *argument)
         }
         serve_client(sock);
     }
+
+    shutdown(listener, SHUT_RDWR);
+    close(listener);
+    s_listener_socket = -1;
+    s_started = false;
+    s_stop_requested = false;
+    ESP_LOGI(TAG, "TCP 9101 server stopped");
+    xSemaphoreGive(s_stop_sem);
+    vTaskDelete(NULL);
 }
 
 esp_err_t tcp_9101_start(void)
 {
     if (s_started) return ESP_OK;
+
+    if (!s_start_sem) s_start_sem = xSemaphoreCreateBinary();
+    if (!s_stop_sem) s_stop_sem = xSemaphoreCreateBinary();
+    if (!s_start_sem || !s_stop_sem) return ESP_ERR_NO_MEM;
+
+    (void)xSemaphoreTake(s_start_sem, 0);
+    (void)xSemaphoreTake(s_stop_sem, 0);
+    s_stop_requested = false;
     s_started = true;
+    s_start_result = ESP_FAIL;
+
     if (xTaskCreate(tcp_9101_server_task, "tcp_9101",
                     TCP_9101_TASK_STACK, NULL,
                     TCP_9101_TASK_PRIORITY, NULL) != pdPASS) {
         s_started = false;
         return ESP_ERR_NO_MEM;
     }
-    return ESP_OK;
+
+    if (xSemaphoreTake(s_start_sem, pdMS_TO_TICKS(3000)) != pdTRUE) {
+        tcp_9101_stop();
+        return ESP_ERR_TIMEOUT;
+    }
+    return s_start_result;
+}
+
+void tcp_9101_stop(void)
+{
+    if (!s_started) return;
+    s_stop_requested = true;
+    if (s_listener_socket >= 0) shutdown(s_listener_socket, SHUT_RDWR);
+    for (int i = 0; i < 50 && s_started; ++i)
+        vTaskDelay(pdMS_TO_TICKS(100));
+}
+
+bool tcp_9101_is_stopped(void)
+{
+    return !s_started;
 }
