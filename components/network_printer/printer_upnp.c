@@ -677,6 +677,10 @@ esp_err_t upnp_start(httpd_handle_t http_server)
         return ESP_OK;
     }
 
+    /* Register HTTP endpoints before SSDP can advertise this device. */
+    esp_err_t err = upnp_register_http_handlers(http_server);
+    if (err != ESP_OK) return err;
+
     s_stop_requested = false;
     s_started = true;
 
@@ -695,8 +699,6 @@ esp_err_t upnp_start(httpd_handle_t http_server)
         return ESP_ERR_NO_MEM;
     }
 
-    esp_err_t err = upnp_register_http_handlers(http_server);
-    if(err!=ESP_OK)return err;
     return ESP_OK;
 }
 
