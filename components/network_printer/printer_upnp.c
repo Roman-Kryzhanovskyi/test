@@ -744,8 +744,9 @@ esp_err_t upnp_stop(void)
 
 esp_err_t upnp_start(httpd_handle_t server)
 {
-    ESP_LOGW(TAG, "вимкнено конфігурацією");
-    return ESP_OK;
+    (void)server;
+    ESP_LOGW(TAG, "UPnP вимкнено конфігурацією");
+    return ESP_ERR_NOT_SUPPORTED;
 }
 
 esp_err_t upnp_stop(void) { return ESP_OK; }
