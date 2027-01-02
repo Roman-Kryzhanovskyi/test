@@ -787,7 +787,6 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         .ap_password = WIFI_MANAGER_AP_PASSWORD,
         .max_sta_retries = WIFI_MANAGER_MAX_STA_RETRIES,
         .retry_delay_ms = WIFI_MANAGER_RETRY_DELAY_MS,
-        .keep_ap_after_connect = (WIFI_MANAGER_KEEP_AP_AFTER_CONNECT != 0),
         .ap_max_connections = WIFI_MANAGER_AP_MAX_CONNECTIONS,
     };
 
