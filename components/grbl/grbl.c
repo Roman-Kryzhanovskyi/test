@@ -4,6 +4,7 @@
 #include "grbl.h"
 #include "uart1.h"
 #include "gcode_macros.h"
+#include "upper_gcode.h"
 
 #include <string.h>
 #include <stddef.h>
@@ -503,6 +504,12 @@ grbl_owner_t grbl_get_owner(void)
 /* ---------------------------------------------------------
  * G-code communication
  * --------------------------------------------------------- */
+
+esp_err_t grbl_prepare_upper(const char *line, upper_gcode_result_t *result)
+{
+    if (s_status == GRBL_STATUS_UNINITIALIZED) return ESP_ERR_INVALID_STATE;
+    return upper_gcode_prepare(line, result);
+}
 
 esp_err_t grbl_send(grbl_owner_t owner, const char *data)
 {
