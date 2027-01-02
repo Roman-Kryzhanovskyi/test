@@ -304,6 +304,9 @@ static void tcp_9101_server_task(void *argument)
 
     int reuse = 1;
     (void)setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    struct timeval accept_timeout = { .tv_sec = 1, .tv_usec = 0 };
+    (void)setsockopt(listener, SOL_SOCKET, SO_RCVTIMEO,
+                     &accept_timeout, sizeof(accept_timeout));
     if (bind(listener, (struct sockaddr *)&address, sizeof(address)) < 0 ||
         listen(listener, 1) < 0) {
         ESP_LOGE(TAG, "Cannot listen on port %d: errno=%d", TCP_9101_PORT, errno);
@@ -327,7 +330,7 @@ static void tcp_9101_server_task(void *argument)
         int sock = accept(listener, (struct sockaddr *)&peer, &peer_len);
         if (sock < 0) {
             if (s_stop_requested) break;
-            if (errno == EINTR) continue;
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
             ESP_LOGW(TAG, "accept failed: errno=%d", errno);
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
