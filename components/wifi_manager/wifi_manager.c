@@ -1095,8 +1095,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
 
 static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
 {
-    wifi_mode_t original_mode = WIFI_MODE_NULL;
-
+    wifi_mode_t mode = WIFI_MODE_NULL;
     wifi_scan_config_t scan_config = {
         .ssid = NULL,
         .bssid = NULL,
@@ -1104,105 +1103,60 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
         .show_hidden = false,
         .scan_type = WIFI_SCAN_TYPE_ACTIVE,
     };
-
     uint16_t ap_count = 0;
-
     wifi_ap_record_t *records = NULL;
     char *json = NULL;
-
     size_t capacity;
     size_t used = 0;
 
-    bool restore_ap_only = false;
-    bool previous_manual_disconnect = s_manual_disconnect;
+    esp_err_t err = esp_wifi_get_mode(&mode);
+    if (err != ESP_OK) goto fail;
 
-    esp_err_t err;
-
-    err = esp_wifi_get_mode(&original_mode);
-
-    if (err != ESP_OK) {
-        goto fail;
-    }
-
-    if (original_mode == WIFI_MODE_AP) {
-        /*
-         * Перехід AP -> APSTA породжує STA_START.
-         * Не підключаємося під час сканування.
-         */
-        s_manual_disconnect = true;
-
-        err = esp_wifi_set_mode(WIFI_MODE_APSTA);
-
-        if (err != ESP_OK) {
-            s_manual_disconnect = previous_manual_disconnect;
-            goto fail;
-        }
-
-        restore_ap_only = true;
+    /* ESP-IDF 4.4 scan requires STA; never enable APSTA just to scan. */
+    if (mode != WIFI_MODE_STA) {
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"scan_unavailable_in_ap\"}");
+        return ESP_OK;
     }
 
     err = esp_wifi_scan_start(&scan_config, true);
-
-    if (err != ESP_OK) {
-        goto fail;
-    }
+    if (err != ESP_OK) goto fail;
 
     err = esp_wifi_scan_get_ap_num(&ap_count);
-
-    if (err != ESP_OK) {
-        goto fail;
-    }
+    if (err != ESP_OK) goto fail;
 
     if (ap_count > 0) {
         records = calloc(ap_count, sizeof(*records));
-
         if (!records) {
             err = ESP_ERR_NO_MEM;
             goto fail;
         }
-
         err = esp_wifi_scan_get_ap_records(&ap_count, records);
-
-        if (err != ESP_OK) {
-            goto fail;
-        }
+        if (err != ESP_OK) goto fail;
     }
 
     capacity = 4 + ((size_t)ap_count * 160);
-
     json = malloc(capacity);
-
     if (!json) {
         err = ESP_ERR_NO_MEM;
         goto fail;
     }
 
     json[used++] = '[';
-
     for (uint16_t i = 0; i < ap_count; ++i) {
         char escaped_ssid[96];
         int written;
-
-        json_escape_copy(escaped_ssid,
-                         sizeof(escaped_ssid),
+        json_escape_copy(escaped_ssid, sizeof(escaped_ssid),
                          (const char *)records[i].ssid);
-
-        written = snprintf(
-            json + used,
-            capacity - used,
-            "%s{\"ssid\":\"%s\",\"rssi\":%d,\"auth\":%s}",
-            (i == 0) ? "" : ",",
-            escaped_ssid,
-            records[i].rssi,
-            (records[i].authmode == WIFI_AUTH_OPEN) ? "false" : "true");
-
-        if (written < 0 ||
-            (size_t)written >= capacity - used) {
-
+        written = snprintf(json + used, capacity - used,
+                           "%s{\"ssid\":\"%s\",\"rssi\":%d,\"auth\":%s}",
+                           i ? "," : "", escaped_ssid, records[i].rssi,
+                           records[i].authmode == WIFI_AUTH_OPEN ? "false" : "true");
+        if (written < 0 || (size_t)written >= capacity - used) {
             err = ESP_FAIL;
             goto fail;
         }
-
         used += (size_t)written;
     }
 
@@ -1210,50 +1164,25 @@ static esp_err_t api_wifi_scan_handler(httpd_req_t *req)
         err = ESP_FAIL;
         goto fail;
     }
-
     json[used++] = ']';
     json[used] = '\0';
-
-    if (restore_ap_only) {
-        err = esp_wifi_set_mode(WIFI_MODE_AP);
-        s_manual_disconnect = previous_manual_disconnect;
-        restore_ap_only = false;
-
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "Не вдалося повернути Wi-Fi в режим AP");
-        }
-    }
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_sendstr(req, json);
-
     free(json);
     free(records);
-
     return ESP_OK;
 
 fail:
     free(json);
     free(records);
-
-    if (restore_ap_only) {
-        esp_wifi_set_mode(WIFI_MODE_AP);
-        s_manual_disconnect = previous_manual_disconnect;
-    }
-
-    ESP_LOGE(TAG,
-             "Сканування Wi-Fi не вдалося: %s",
-             esp_err_to_name(err));
-
+    ESP_LOGE(TAG, "Сканування Wi-Fi не вдалося: %s", esp_err_to_name(err));
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_status(req, "500 Internal Server Error");
-    httpd_resp_sendstr(req,
-                       "{\"ok\":false,\"error\":\"scan_failed\"}");
-
+    httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"scan_failed\"}");
     return ESP_OK;
 }
-
 
 /* -------------------------------------------------------------------------- */
 /* HTTP API: підключення до мережі                                             */
