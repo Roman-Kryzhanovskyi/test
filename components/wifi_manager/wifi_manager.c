@@ -1394,7 +1394,7 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
 
     char escaped_ssid[96];
     char escaped_ap_ssid[96];
-    char response[384];
+    char response[448];
 
     if (wifi_manager_get_status(&status) != ESP_OK) {
         httpd_resp_set_status(req, "500 Internal Server Error");
@@ -1414,7 +1414,8 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
                  sizeof(response),
                  "{\"connected\":%s,\"ssid\":\"%s\","
                  "\"ip\":\"%s\",\"rssi\":%d,\"ap_enabled\":%s,"
-                 "\"ap_ssid\":\"%s\",\"max_retries\":%u,\"retry_delay_ms\":%u}",
+                 "\"ap_ssid\":\"%s\",\"max_retries\":%u,\"retry_delay_ms\":%u,"
+                 "\"checking\":%s,\"attempt\":%u}",
                  status.sta_connected ? "true" : "false",
                  escaped_ssid,
                  status.ip,
@@ -1422,7 +1423,9 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
                  status.ap_active ? "true" : "false",
                  escaped_ap_ssid,
                  (unsigned)s_max_retries,
-                 (unsigned)s_retry_delay_ms);
+                 (unsigned)s_retry_delay_ms,
+                 s_pending_credentials ? "true" : "false",
+                 (unsigned)s_retry_count);
     } else {
         snprintf(response,
                  sizeof(response),
@@ -1435,7 +1438,9 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
                  status.ap_active ? "true" : "false",
                  escaped_ap_ssid,
                  (unsigned)s_max_retries,
-                 (unsigned)s_retry_delay_ms);
+                 (unsigned)s_retry_delay_ms,
+                 s_pending_credentials ? "true" : "false",
+                 (unsigned)s_retry_count);
     }
 
     httpd_resp_set_type(req, "application/json");
