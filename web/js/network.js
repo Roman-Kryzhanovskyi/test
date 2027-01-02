@@ -80,11 +80,20 @@ function renderWifiStatus(data) {
     const textElement = document.getElementById("status-text");
     const detailsElement = document.getElementById("status-details");
 
-    if (data && data.connected) {
+    if (data && data.checking) {
+        isConnected = false;
+        connectedSsid = "";
+        box.classList.remove("connected");
+        textElement.textContent = "Перевірка нової мережі...";
+        detailsElement.textContent = "Спроба " + data.attempt + " із " + data.max_retries +
+            ". Точка доступу " + (data.ap_ssid || "Plotter_Setup") + " залишається активною.";
+    } else if (data && data.connected) {
         isConnected = true;
         connectedSsid = data.ssid || "";
         box.classList.add("connected");
-        textElement.textContent = `Підключено до мережі: ${connectedSsid}`;
+        textElement.textContent = data.ap_enabled
+            ? "Нову мережу перевірено — перезапуск..."
+            : `Підключено до мережі: ${connectedSsid}`;
         detailsElement.textContent =
             `IP: ${data.ip || "-"} • Сигнал: ${data.rssi ?? "-"} dBm • Точка доступу: ${data.ap_enabled ? "увімкнена" : "вимкнена"}`;
     } else {
