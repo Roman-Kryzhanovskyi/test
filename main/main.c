@@ -260,12 +260,12 @@ void print_memory_stats(void) {
 void app_main(void)
 {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES ||
-        err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG,
+                 "NVS initialization failed (%s). Automatic erase is disabled to protect saved Wi-Fi and GRBL settings; startup halted.",
+                 esp_err_to_name(err));
+        return;
     }
-    ESP_ERROR_CHECK(err);
 
     /* Core runtime and event infrastructure. */
     ESP_ERROR_CHECK(esp_netif_init());
