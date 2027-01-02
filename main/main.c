@@ -231,6 +231,7 @@ static esp_err_t start_webserver(void)
         { .uri = "/console.html", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/css/style.css", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/app.js", .method = HTTP_GET, .handler = static_file_get_handler },
+        { .uri = "/js/console.js", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/images/icon.ico", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/index.js", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/network.js", .method = HTTP_GET, .handler = static_file_get_handler },
