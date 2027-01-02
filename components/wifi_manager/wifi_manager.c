@@ -486,41 +486,6 @@ static bool read_request_body(httpd_req_t *req,
     return true;
 }
 
-static void url_decode(char *dst,
-                       size_t dst_size,
-                       const char *src)
-{
-    size_t out = 0;
-
-    if (!dst || dst_size == 0 || !src) {
-        return;
-    }
-
-    while (*src && out + 1 < dst_size) {
-        if (*src == '+') {
-            dst[out++] = ' ';
-            ++src;
-        } else if (*src == '%' &&
-                   src[1] != '\0' &&
-                   src[2] != '\0' &&
-                   isxdigit((unsigned char)src[1]) &&
-                   isxdigit((unsigned char)src[2])) {
-
-            char hex[3] = {
-                src[1],
-                src[2],
-                '\0'
-            };
-
-            dst[out++] = (char)strtol(hex, NULL, 16);
-            src += 3;
-        } else {
-            dst[out++] = *src++;
-        }
-    }
-
-    dst[out] = '\0';
-}
 
 
 /* -------------------------------------------------------------------------- */
