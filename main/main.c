@@ -108,28 +108,23 @@ static esp_err_t start_network_services(void)
 
     esp_err_t err;
 
-    /* GRBL is hardware-dependent, but its startup is deliberately gated
-       behind a usable STA connection or a started AP. */
-    if (!s_grbl_initialized) {
-        err = grbl_init();
+    /* GRBL is initialized once before Wi-Fi. If hardware initialization
+       failed, keep the network UI available but do not expose machine ports. */
+    if (s_grbl_initialized) {
+        /* Each start function returns only after its listener is bound/listening. */
+        err = tcp_9100_start(&s_printer_tcp_config);
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "GRBL initialization failed: %s", esp_err_to_name(err));
-            return err;
+            ESP_LOGE(TAG, "TCP 9100 start: %s", esp_err_to_name(err));
+            goto rollback;
         }
-        s_grbl_initialized = true;
-    }
 
-    /* Each start function returns only after its listener is bound/listening. */
-    err = tcp_9100_start(&s_printer_tcp_config);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "TCP 9100 start: %s", esp_err_to_name(err));
-        goto rollback;
-    }
-
-    err = tcp_9101_start();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "TCP 9101 start: %s", esp_err_to_name(err));
-        goto rollback;
+        err = tcp_9101_start();
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "TCP 9101 start: %s", esp_err_to_name(err));
+            goto rollback;
+        }
+    } else {
+        ESP_LOGE(TAG, "GRBL unavailable; TCP 9100/9101 and printer discovery are disabled");
     }
 
     if (!s_http_server) {
@@ -146,10 +141,12 @@ static esp_err_t start_network_services(void)
         goto rollback;
     }
 
-    err = printer_start(s_http_server);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Printer discovery start: %s", esp_err_to_name(err));
-        goto rollback;
+    if (s_grbl_initialized) {
+        err = printer_start(s_http_server);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Printer discovery start: %s", esp_err_to_name(err));
+            goto rollback;
+        }
     }
 
     s_services_started = true;
@@ -287,11 +284,20 @@ void app_main(void)
                                 4,
                                 NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 
-    /* Wi-Fi starts last among the prerequisites. The lifecycle task waits for
-       STA_GOT_IP or WIFI_EVENT_AP_START before initializing GRBL and services. */
+    /* GRBL/UART initialization is independent of network availability. */
+    err = grbl_init();
+    if (err == ESP_OK) {
+        s_grbl_initialized = true;
+        ESP_LOGI(TAG, "GRBL Manager initialized before Wi-Fi startup");
+    } else {
+        ESP_LOGE(TAG, "GRBL initialization failed: %s; web recovery UI will remain available",
+                 esp_err_to_name(err));
+    }
+
+    /* Wi-Fi is started only after storage, network core and GRBL are initialized. */
     ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config,
                                       app_wifi_event_callback,
                                       NULL));
 
-    ESP_LOGI(TAG, "Core and filesystem ready; waiting for STA IP or AP start");
+    ESP_LOGI(TAG, "Core, filesystem and GRBL initialization complete; waiting for STA IP or AP start");
 }
