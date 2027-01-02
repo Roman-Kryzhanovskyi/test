@@ -127,11 +127,21 @@ esp_err_t gcode_macros_set(const char *code, const char *body)
         return ESP_ERR_INVALID_ARG;
     size_t len = strlen(body);
     if (len == 0 || len >= GCODE_MACRO_BODY_SIZE) return ESP_ERR_INVALID_SIZE;
+    size_t line_length = 0;
+    size_t line_count = 0;
     for (size_t i = 0; i < len; ++i) {
         unsigned char ch = (unsigned char)body[i];
         if (ch < 0x20 && ch != '\n' && ch != '\r' && ch != '\t')
             return ESP_ERR_INVALID_ARG;
+        if (ch == '\n' || ch == '\r') {
+            if (line_length) ++line_count;
+            line_length = 0;
+        } else {
+            if (++line_length >= 128) return ESP_ERR_INVALID_SIZE;
+        }
     }
+    if (line_length) ++line_count;
+    if (line_count > 8) return ESP_ERR_INVALID_SIZE;
 
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     int slot = -1;
