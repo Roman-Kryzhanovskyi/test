@@ -264,12 +264,9 @@ function startDeviceReconnectMonitor() {
     const button = document.getElementById("btn-action");
     const statusText = document.getElementById("status-text");
     const details = document.getElementById("status-details");
-    const candidates = [
-        "http://plotter.local/",
-        window.location.origin + "/"
-    ];
-    const uniqueCandidates = [...new Set(candidates)];
     const startedAt = Date.now();
+    let candidateVerified = false;
+    let candidateIp = "";
 
     button.disabled = true;
 
@@ -286,27 +283,63 @@ function startDeviceReconnectMonitor() {
     }
 
     async function retry() {
-        for (const url of uniqueCandidates) {
-            if (await probe(url)) {
-                statusText.textContent = "Пристрій знову доступний";
-                details.textContent = "Відкриваю вебінтерфейс...";
-                window.location.replace(url);
-                return;
+        try {
+            const response = await fetch(
+                window.location.origin + "/api/wifi/status?probe=" + Date.now(),
+                { cache: "no-store" }
+            );
+            if (response.ok) {
+                const state = await response.json();
+
+                if (state.connected) {
+                    candidateVerified = true;
+                    candidateIp = state.ip || candidateIp;
+                    statusText.textContent = "Нову мережу перевірено успішно";
+                    details.textContent = "ESP32 завершує перезапуск у звичайному режимі STA. Якщо комп’ютер або телефон ще підключений до Plotter_Setup, перемкніть його на нову Wi-Fi мережу.";
+                } else if (state.ap_enabled && !state.checking) {
+                    statusText.textContent = "Не вдалося підключитися до вибраної мережі";
+                    details.textContent = "Точка доступу Plotter_Setup залишається активною. Можна просканувати мережі та спробувати інші параметри.";
+                    isRestarting = false;
+                    button.disabled = false;
+                    await refreshWifiStatus();
+                    return;
+                } else if (state.checking) {
+                    statusText.textContent = "Перевіряю підключення до нової мережі...";
+                    details.textContent = "Спроба " + state.attempt + " із " + state.max_retries +
+                        ". Точка доступу залишається доступною до завершення перевірки.";
+                }
+            }
+        } catch (_) {
+            /* The device is rebooting or its temporary AP is not reachable. */
+        }
+
+        if (candidateVerified) {
+            const candidates = ["http://plotter.local/"];
+            if (candidateIp) candidates.push("http://" + candidateIp + "/");
+            for (const url of [...new Set(candidates)]) {
+                if (await probe(url)) {
+                    statusText.textContent = "Пристрій знову доступний";
+                    details.textContent = "Відкриваю вебінтерфейс...";
+                    window.location.replace(url);
+                    return;
+                }
             }
         }
 
-        if (Date.now() - startedAt < 90000) {
-            setTimeout(retry, 2500);
+        if (Date.now() - startedAt < 120000) {
+            setTimeout(retry, 1200);
         } else {
-            statusText.textContent = "Очікування завершено";
-            details.textContent = "Якщо ESP32 підключився до нової мережі, підключіть комп’ютер або телефон до неї та відкрийте http://plotter.local або IP пристрою зі списку DHCP роутера. Якщо перевірка не вдалася, точка доступу Plotter_Setup має залишитися доступною за адресою 192.168.4.1.";
-            /* Keep controls locked until the user reconnects and reloads the page. */
+            statusText.textContent = candidateVerified
+                ? "Мережу перевірено, очікується підключення до пристрою"
+                : "Очікування завершено";
+            details.textContent = candidateVerified
+                ? "ESP32 підключився до нової мережі. Підключіть комп’ютер або телефон до цієї самої мережі та відкрийте http://plotter.local або IP " + candidateIp + "."
+                : "Якщо перевірка не вдалася, точка доступу Plotter_Setup має залишитися доступною за адресою 192.168.4.1.";
         }
     }
 
-    setTimeout(retry, 7000);
+    setTimeout(retry, 2500);
 }
-
 async function disconnectWifi() {
     const statusText = document.getElementById("status-text");
     const details = document.getElementById("status-details");
