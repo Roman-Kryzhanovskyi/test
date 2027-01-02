@@ -416,32 +416,17 @@ static bool json_get_string(const char *json,
 
     p += strlen(pattern);
 
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
-        ++p;
-    }
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (*p++ != ':') return false;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (*p++ != '"') return false;
 
-    if (*p++ != ':') {
-        return false;
-    }
-
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
-        ++p;
-    }
-
-    if (*p++ != '"') {
-        return false;
-    }
-
+    bool overflow = false;
     while (*p && *p != '"') {
         char c = *p++;
-
         if (c == '\\') {
-            if (!*p) {
-                break;
-            }
-
+            if (!*p) return false;
             c = *p++;
-
             switch (c) {
                 case 'n': c = '\n'; break;
                 case 'r': c = '\r'; break;
@@ -452,13 +437,16 @@ static bool json_get_string(const char *json,
             }
         }
 
-        if (out_len + 1 < out_size) {
-            out[out_len++] = c;
-        }
+        if (out_len + 1 < out_size) out[out_len++] = c;
+        else overflow = true;
+    }
+
+    if (*p != '"' || overflow) {
+        out[0] = '\0';
+        return false;
     }
 
     out[out_len] = '\0';
-
     return true;
 }
 
