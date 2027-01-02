@@ -54,7 +54,6 @@ static const wifi_manager_config_t s_wifi_config = {
     .ap_password = WIFI_MANAGER_AP_PASSWORD,
     .max_sta_retries = WIFI_MANAGER_MAX_STA_RETRIES,
     .retry_delay_ms = WIFI_MANAGER_RETRY_DELAY_MS,
-    .keep_ap_after_connect = false,
     .ap_max_connections = WIFI_MANAGER_AP_MAX_CONNECTIONS,
 };
 
