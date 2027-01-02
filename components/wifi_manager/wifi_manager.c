@@ -178,6 +178,23 @@ static wifi_auth_mode_t load_active_auth_mode(void)
     return (err == ESP_OK) ? (wifi_auth_mode_t)stored_auth : WIFI_AUTH_OPEN;
 }
 
+static void load_active_retry_policy(void)
+{
+    nvs_handle_t handle;
+    uint8_t retries = s_max_retries;
+    uint32_t delay_ms = s_retry_delay_ms;
+    if (nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK)
+        return;
+    esp_err_t retries_err = nvs_get_u8(handle, WIFI_RETRIES_KEY, &retries);
+    esp_err_t delay_err = nvs_get_u32(handle, WIFI_DELAY_KEY, &delay_ms);
+    nvs_close(handle);
+
+    if (retries_err == ESP_OK && retries >= 5 && retries <= 10)
+        s_max_retries = retries;
+    if (delay_err == ESP_OK && delay_ms >= 1000 && delay_ms <= 5000)
+        s_retry_delay_ms = delay_ms;
+}
+
 static esp_err_t save_pending_credentials(const char *ssid, const char *password,
                                           wifi_auth_mode_t auth_mode,
                                           uint8_t max_retries,
@@ -313,6 +330,8 @@ static esp_err_t promote_pending_credentials(void)
     size_t ssid_size = sizeof(ssid);
     size_t password_size = sizeof(password);
     uint8_t stored_auth = (uint8_t)WIFI_AUTH_OPEN;
+    uint8_t stored_retries = WIFI_MANAGER_MAX_STA_RETRIES;
+    uint32_t stored_delay = WIFI_MANAGER_RETRY_DELAY_MS;
     esp_err_t err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
     if (err != ESP_OK) return err;
     err = nvs_get_str(handle, WIFI_PENDING_SSID_KEY, ssid, &ssid_size);
