@@ -106,6 +106,8 @@ void mdns_stop(void){
 
 esp_err_t mdns_start(bool hpgl_enabled, bool grbl_enabled)
 {
+    (void)hpgl_enabled;
+    (void)grbl_enabled;
     ESP_LOGW(TAG,"вимкнено конфігурацією");
     return ESP_OK;
 }
