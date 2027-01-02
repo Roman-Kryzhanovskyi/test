@@ -708,6 +708,23 @@ static void wifi_event_handler(void *argument,
         return;
     }
 
+    /* DHCP lease lost while the Wi-Fi link may still be associated. */
+    if (event_base == IP_EVENT &&
+        event_id == IP_EVENT_STA_LOST_IP) {
+        portENTER_CRITICAL(&s_status_mux);
+        s_sta_connected = false;
+        strcpy(s_sta_ip, "0.0.0.0");
+        portEXIT_CRITICAL(&s_status_mux);
+
+        notify_event(WIFI_MANAGER_EVENT_STA_DISCONNECTED);
+
+        esp_err_t disconnect_err = esp_wifi_disconnect();
+        if (disconnect_err != ESP_OK) {
+            schedule_reconnect();
+        }
+        return;
+    }
+
     /* STA отримав IP */
     if (event_base == IP_EVENT &&
         event_id == IP_EVENT_STA_GOT_IP) {
@@ -924,7 +941,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
 
     err = esp_event_handler_instance_register(
         IP_EVENT,
-        IP_EVENT_STA_GOT_IP,
+        ESP_EVENT_ANY_ID,
         &wifi_event_handler,
         NULL,
         NULL);
