@@ -62,14 +62,14 @@ static void ipv4_to_string(uint32_t network_order_ip,
              (unsigned)(ip & 0xFFU));
 }
 
-static void get_sta_ip(char *ip, size_t ip_size)
+static void get_active_ip(char *ip, size_t ip_size)
 {
     esp_netif_ip_info_t info;
 
     memset(&info, 0, sizeof(info));
     snprintf(ip, ip_size, "0.0.0.0");
 
-    esp_err_t err = wifi_manager_get_sta_ip_info(&info);
+    esp_err_t err = wifi_manager_get_active_ip_info(&info);
     if (err != ESP_OK || info.ip.addr == 0) {
         memset(&info, 0, sizeof(info));
         err = wifi_manager_get_ap_ip_info(&info);
@@ -230,7 +230,7 @@ static void announce_all(int sock, const char *nts)
 {
     char ip[16];
 
-    get_sta_ip(ip, sizeof(ip));
+    get_active_ip(ip, sizeof(ip));
 
     if (strcmp(ip, "0.0.0.0") == 0) {
         ESP_LOGW(TAG, "SSDP announcement пропущено: немає IP активного Wi-Fi інтерфейсу");
@@ -266,7 +266,7 @@ static int send_search_response(int sock,
     char ip[16];
 
     build_usn(usn, sizeof(usn), target);
-    get_sta_ip(ip, sizeof(ip));
+    get_active_ip(ip, sizeof(ip));
 
     if (strcmp(ip, "0.0.0.0") == 0) {
         return -1;
@@ -417,7 +417,7 @@ static void upnp_ssdp_task(void *argument)
     esp_netif_ip_info_t ip_info;
     memset(&ip_info, 0, sizeof(ip_info));
 
-    esp_err_t ip_err = wifi_manager_get_sta_ip_info(&ip_info);
+    esp_err_t ip_err = wifi_manager_get_active_ip_info(&ip_info);
     if (ip_err != ESP_OK || ip_info.ip.addr == 0) {
         memset(&ip_info, 0, sizeof(ip_info));
         ip_err = wifi_manager_get_ap_ip_info(&ip_info);
@@ -613,7 +613,7 @@ static esp_err_t upnp_soap_control(httpd_req_t *req)
     if (!strcmp(action,"CreateJob")) {
         s_job_id++; if (s_job_id <= 0) s_job_id = 1;
         s_job_active = true; s_job_bytes = 0;
-        char ip[16]; get_sta_ip(ip,sizeof(ip));
+        char ip[16]; get_active_ip(ip,sizeof(ip));
         snprintf(response,sizeof(response), "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:CreateJobResponse xmlns:u=\"%s\"><JobId>%d</JobId><DataSink>http://%s:%u/upnp/datasink</DataSink></u:CreateJobResponse></s:Body></s:Envelope>", UPNP_PRINT_SERVICE_TYPE, s_job_id, ip, (unsigned)HTTP_PORT);
     } else if (!strcmp(action,"CancelJob")) {
         s_job_active = false;
