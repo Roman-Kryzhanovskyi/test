@@ -3,6 +3,7 @@
 
 
 static const char *TAG = "WIFI_MANAGER";
+static portMUX_TYPE s_status_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static esp_netif_t *s_sta_netif;
 static esp_netif_t *s_ap_netif;
@@ -78,16 +79,16 @@ esp_err_t wifi_manager_get_status(wifi_manager_status_t *status)
 
     memset(status, 0, sizeof(*status));
 
+    portENTER_CRITICAL(&s_status_mux);
     status->sta_connected = s_sta_connected;
     status->ap_active = s_ap_started;
-
     strncpy(status->ssid, s_connected_ssid, sizeof(status->ssid) - 1);
     strncpy(status->ip, s_sta_ip, sizeof(status->ip) - 1);
-
     status->ip_valid =
-        s_sta_connected && strcmp(s_sta_ip, "0.0.0.0") != 0;
+        status->sta_connected && strcmp(status->ip, "0.0.0.0") != 0;
+    portEXIT_CRITICAL(&s_status_mux);
 
-    if (s_sta_connected) {
+    if (status->sta_connected) {
         wifi_ap_record_t ap_info;
 
         if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
@@ -553,9 +554,10 @@ static void switch_to_ap_mode(void)
 
     s_sta_configured = false;
     s_retry_count = 0;
+    portENTER_CRITICAL(&s_status_mux);
     s_connected_ssid[0] = '\0';
-
     strcpy(s_sta_ip, "0.0.0.0");
+    portEXIT_CRITICAL(&s_status_mux);
 
     ESP_LOGI(TAG,
              "Запущено точку доступу '%s'",
@@ -711,8 +713,10 @@ static void wifi_event_handler(void *argument,
     if (event_base == WIFI_EVENT &&
         event_id == WIFI_EVENT_STA_DISCONNECTED) {
 
+        portENTER_CRITICAL(&s_status_mux);
         s_sta_connected = false;
         strcpy(s_sta_ip, "0.0.0.0");
+        portEXIT_CRITICAL(&s_status_mux);
 
         wifi_event_sta_disconnected_t *disconnected =
             (wifi_event_sta_disconnected_t *)event_data;
@@ -748,25 +752,25 @@ static void wifi_event_handler(void *argument,
             return;
         }
 
+        wifi_ap_record_t ap_info;
+        char connected_ssid[sizeof(s_connected_ssid)] = {0};
+        if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
+            strncpy(connected_ssid, (const char *)ap_info.ssid,
+                    sizeof(connected_ssid) - 1);
+        }
+
+        portENTER_CRITICAL(&s_status_mux);
         s_sta_connected = true;
+        snprintf(s_sta_ip, sizeof(s_sta_ip), IPSTR, IP2STR(&event->ip_info.ip));
+        if (connected_ssid[0] != '\0') {
+            strncpy(s_connected_ssid, connected_ssid, sizeof(s_connected_ssid) - 1);
+            s_connected_ssid[sizeof(s_connected_ssid) - 1] = '\0';
+        }
+        portEXIT_CRITICAL(&s_status_mux);
+
         s_manual_disconnect = false;
         s_reconfiguring = false;
         s_retry_count = 0;
-
-        snprintf(s_sta_ip,
-                 sizeof(s_sta_ip),
-                 IPSTR,
-                 IP2STR(&event->ip_info.ip));
-
-        wifi_ap_record_t ap_info;
-
-        if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
-            strncpy(s_connected_ssid,
-                    (const char *)ap_info.ssid,
-                    sizeof(s_connected_ssid) - 1);
-
-            s_connected_ssid[sizeof(s_connected_ssid) - 1] = '\0';
-        }
 
         ESP_LOGI(TAG,
                  "STA підключено: SSID='%s', IP=%s",
