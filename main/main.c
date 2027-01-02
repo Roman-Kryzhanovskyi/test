@@ -119,7 +119,7 @@ static esp_err_t start_network_services(void)
     bool hpgl_enabled = false;
     bool grbl_enabled = false;
 
-    if (wifi_manager_is_ap_active()) {
+    if (wifi_manager_is_setup_mode()) {
         ESP_LOGI(TAG, "AP/setup mode: printer TCP and discovery services are intentionally disabled");
     } else {
         if (s_grbl_initialized) {
@@ -181,7 +181,7 @@ static void app_wifi_event_callback(wifi_manager_event_t event, void *context)
     /* A link loss may be followed by a quick reconnect before the lifecycle
        task runs. Preserve the disconnect so network-bound services are reset. */
     if (event == WIFI_MANAGER_EVENT_STA_DISCONNECTED &&
-        !wifi_manager_is_ap_active()) {
+        !wifi_manager_is_setup_mode()) {
         portENTER_CRITICAL(&s_network_lifecycle_mux);
         s_network_restart_requested = true;
         portEXIT_CRITICAL(&s_network_lifecycle_mux);
