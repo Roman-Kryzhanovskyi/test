@@ -47,7 +47,7 @@ static bool wifi_is_ap_mode_active(void)
         return false;
     }
 
-    return (mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA);
+    return mode == WIFI_MODE_AP;
 }
 
 bool wifi_manager_is_connected(void)
@@ -571,6 +571,13 @@ static void switch_to_ap_mode(void)
         return;
     }
 
+    if (s_pending_credentials) {
+        esp_err_t clear_err = clear_pending_credentials();
+        if (clear_err == ESP_OK) s_pending_credentials = false;
+        else ESP_LOGE(TAG, "Не вдалося видалити невдалі тимчасові Wi-Fi параметри: %s",
+                      esp_err_to_name(clear_err));
+    }
+
     ESP_LOGW(TAG,
              "Вичерпано %u спроб підключення STA",
              (unsigned)s_max_retries);
@@ -806,23 +813,14 @@ static void wifi_event_handler(void *argument,
                  s_connected_ssid,
                  s_sta_ip);
 
-        /*
-         * Якщо підключення було ініційоване через HTTP API
-         * і keep_ap=false, вимикаємо точку доступу.
-         *
-         * Під час звичайного запуску пристрій уже працює
-         * в режимі STA, тому додаткове перемикання не потрібне.
-         */
-        if (wifi_is_ap_mode_active() && !s_keep_ap_after_connect) {
-            esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
-
-            if (err == ESP_OK) {
-                ESP_LOGI(TAG,
-                         "Точку доступу вимкнено після підключення STA");
+        if (s_pending_credentials) {
+            esp_err_t promote_err = promote_pending_credentials();
+            if (promote_err == ESP_OK) {
+                s_pending_credentials = false;
+                ESP_LOGI(TAG, "Нові Wi-Fi параметри підтверджено та збережено");
             } else {
-                ESP_LOGW(TAG,
-                         "Не вдалося вимкнути AP: %s",
-                         esp_err_to_name(err));
+                ESP_LOGE(TAG, "Підключення є, але не вдалося підтвердити нові параметри в NVS: %s",
+                         esp_err_to_name(promote_err));
             }
         }
 
@@ -927,8 +925,8 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
             ? cfg.retry_delay_ms
             : defaults.retry_delay_ms;
 
-    s_keep_ap_after_connect = cfg.keep_ap_after_connect;
     s_ap_started = false;
+    s_pending_credentials = false;
 
     s_ap_max_connections =
         cfg.ap_max_connections
@@ -965,13 +963,9 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         return ESP_FAIL;
     }
 
-    /* Тимчасово дозволяємо конфігурацію обох інтерфейсів */
-    err = esp_wifi_set_mode(WIFI_MODE_APSTA);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Не вдалося встановити початковий APSTA: %s",
-                esp_err_to_name(err));
-        return err;
-    }
+    /* Configure AP before Wi-Fi starts; runtime uses one mode only. */
+    err = esp_wifi_set_mode(WIFI_MODE_AP);
+    if (err != ESP_OK) return err;
 
     /* Налаштування AP */
     err = configure_ap();
@@ -1003,18 +997,24 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         return err;
     }
 
-    /* Читання збережених параметрів */
-    err = load_credentials(saved_ssid,
-                           sizeof(saved_ssid),
-                           saved_password,
-                           sizeof(saved_password));
-
+    /* Try staged credentials first; keep known-good credentials intact
+       until the candidate receives an IP address. */
+    err = load_pending_credentials(saved_ssid, sizeof(saved_ssid),
+                                   saved_password, sizeof(saved_password));
     if (err == ESP_OK && saved_ssid[0] != '\0') {
         have_credentials = true;
-    } else if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
-        ESP_LOGW(TAG,
-                 "Не вдалося прочитати Wi-Fi параметри NVS: %s",
-                 esp_err_to_name(err));
+        s_pending_credentials = true;
+        ESP_LOGI(TAG, "Знайдено тимчасові Wi-Fi параметри; перевіряю нову мережу");
+    } else {
+        if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
+            ESP_LOGW(TAG, "Не вдалося прочитати тимчасові Wi-Fi параметри: %s",
+                     esp_err_to_name(err));
+        err = load_credentials(saved_ssid, sizeof(saved_ssid),
+                               saved_password, sizeof(saved_password));
+        if (err == ESP_OK && saved_ssid[0] != '\0') have_credentials = true;
+        else if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
+            ESP_LOGW(TAG, "Не вдалося прочитати Wi-Fi параметри NVS: %s",
+                     esp_err_to_name(err));
     }
 
     if (have_credentials) {
