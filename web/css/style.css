@@ -879,3 +879,43 @@ button:disabled {
     -webkit-user-select: none;
 }
 .console-jog-buttons button:active { background: #d5e4f8; }
+
+
+/* Верхній G-code: редактор макросів */
+.macros-content { display: grid; gap: 14px; }
+.macro-list { display: grid; gap: 8px; margin-top: 14px; }
+.macro-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 9px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: #fff;
+}
+.macro-preview {
+    margin-top: 4px;
+    color: var(--muted);
+    font: 11px/1.4 monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 54px;
+    overflow: hidden;
+}
+.macro-form { display: grid; gap: 12px; max-width: 760px; }
+.macro-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
+.macro-form input, .macro-form textarea {
+    width: 100%; box-sizing: border-box; padding: 9px 10px;
+    border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); background: #fff; font: 13px inherit;
+}
+.macro-form textarea { font-family: monospace; resize: vertical; }
+.macro-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.macro-row button, .macro-actions button { padding: 7px 11px; }
+.macro-row .secondary, .macro-actions .secondary { background: #eef1f5; color: var(--text); }
+#macro-status.error { color: #b42318; }
+@media (max-width: 600px) {
+    .macro-row { grid-template-columns: 1fr 1fr; }
+    .macro-row > div { grid-column: 1 / -1; }
+}
