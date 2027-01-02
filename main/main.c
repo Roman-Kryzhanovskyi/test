@@ -121,27 +121,30 @@ static esp_err_t start_network_services(void)
 
     if (wifi_manager_is_ap_active()) {
         ESP_LOGI(TAG, "AP/setup mode: printer TCP and discovery services are intentionally disabled");
-    } else if (s_grbl_initialized) {
-        esp_err_t tcp_9100_err = tcp_9100_start(&s_printer_tcp_config);
-        if (tcp_9100_err == ESP_OK) {
-            hpgl_enabled = true;
+    } else {
+        if (s_grbl_initialized) {
+            esp_err_t tcp_9100_err = tcp_9100_start(&s_printer_tcp_config);
+            if (tcp_9100_err == ESP_OK) {
+                hpgl_enabled = true;
+            } else {
+                ESP_LOGE(TAG, "TCP 9100 unavailable: %s", esp_err_to_name(tcp_9100_err));
+            }
+
+            esp_err_t tcp_9101_err = tcp_9101_start();
+            if (tcp_9101_err == ESP_OK) {
+                grbl_enabled = true;
+            } else {
+                ESP_LOGE(TAG, "TCP 9101 unavailable: %s", esp_err_to_name(tcp_9101_err));
+            }
         } else {
-            ESP_LOGE(TAG, "TCP 9100 unavailable: %s", esp_err_to_name(tcp_9100_err));
+            ESP_LOGE(TAG, "GRBL unavailable; machine TCP listeners are disabled");
         }
 
-        esp_err_t tcp_9101_err = tcp_9101_start();
-        if (tcp_9101_err == ESP_OK) {
-            grbl_enabled = true;
-        } else {
-            ESP_LOGE(TAG, "TCP 9101 unavailable: %s", esp_err_to_name(tcp_9101_err));
-        }
-
+        /* Keep the HTTP hostname discoverable even if GRBL is unavailable. */
         err = printer_start(s_http_server, hpgl_enabled, grbl_enabled);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Discovery services unavailable: %s", esp_err_to_name(err));
         }
-    } else {
-        ESP_LOGE(TAG, "GRBL unavailable; machine TCP listeners and printer discovery are disabled");
     }
 
     s_services_started = true;
