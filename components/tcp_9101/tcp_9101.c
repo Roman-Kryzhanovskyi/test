@@ -381,11 +381,14 @@ esp_err_t tcp_9101_start(void)
 void tcp_9101_stop(void)
 {
     if (!s_started) return;
+
     s_stop_requested = true;
     if (s_listener_socket >= 0) shutdown(s_listener_socket, SHUT_RDWR);
     if (s_client_socket >= 0) shutdown(s_client_socket, SHUT_RDWR);
-    for (int i = 0; i < 50 && s_started; ++i) {
-        vTaskDelay(pdMS_TO_TICKS(100));
+
+    /* The server task signals only after its client and listener are closed. */
+    if (s_stop_sem) {
+        (void)xSemaphoreTake(s_stop_sem, pdMS_TO_TICKS(5000));
     }
 }
 
