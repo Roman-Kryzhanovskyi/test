@@ -594,9 +594,12 @@ static void switch_to_ap_mode(void)
 
     if (s_pending_credentials) {
         esp_err_t clear_err = clear_pending_credentials();
-        if (clear_err == ESP_OK) s_pending_credentials = false;
-        else ESP_LOGE(TAG, "Не вдалося видалити невдалі тимчасові Wi-Fi параметри: %s",
-                      esp_err_to_name(clear_err));
+        if (clear_err != ESP_OK) {
+            ESP_LOGE(TAG, "Не вдалося видалити невдалі тимчасові Wi-Fi параметри: %s",
+                     esp_err_to_name(clear_err));
+        }
+        /* The current verification attempt is over even if NVS cleanup failed. */
+        s_pending_credentials = false;
     }
 
     ESP_LOGW(TAG,
@@ -1015,7 +1018,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         return ESP_FAIL;
     }
 
-    /* Configure AP before Wi-Fi starts; runtime uses one mode only. */
+    /* Configure AP before Wi-Fi starts; APSTA is enabled only for setup trials. */
     err = esp_wifi_set_mode(WIFI_MODE_AP);
     if (err != ESP_OK) return err;
 
