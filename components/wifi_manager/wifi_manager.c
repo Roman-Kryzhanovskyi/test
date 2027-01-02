@@ -910,6 +910,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
     s_manual_disconnect = false;
     s_reconfiguring = false;
     s_reconnect_task_running = false;
+    s_reconnect_event_pending = false;
     s_retry_count = 0;
 
     strcpy(s_sta_ip, "0.0.0.0");
