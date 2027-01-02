@@ -27,38 +27,44 @@ esp_err_t upper_gcode_prepare(const char *line, upper_gcode_result_t *result)
     const gcode_word_t *m = gcode_find_word(&block, 'M');
     const gcode_word_t *t = gcode_find_word(&block, 'T');
     const gcode_word_t *g = gcode_find_word(&block, 'G');
+    gcode_macro_t macro;
+    bool found = false;
 
-    /* Tool-change selection has precedence over the M6 trigger. */
-    if (m && m->value == 6.0 && t) {
+    /* M6 Tn first looks for a tool-specific Tn macro, then a general M6. */
+    if (m && m->value == 6.0 && t && t->value >= 0.0 &&
+        t->value <= 999.0 && floor(t->value) == t->value) {
         snprintf(macro_code, sizeof(macro_code), "T%.0f", t->value);
+        found = gcode_macros_find(macro_code, &macro) == ESP_OK;
+        if (!found) strlcpy(macro_code, "M6", sizeof(macro_code));
     } else if (m && m->value == 6.0) {
         strlcpy(macro_code, "M6", sizeof(macro_code));
     } else if (m) {
         snprintf(macro_code, sizeof(macro_code), "M%.3g", m->value);
-    } else if (t) {
+    } else if (t && t->value >= 0.0 && t->value <= 999.0 &&
+               floor(t->value) == t->value) {
         snprintf(macro_code, sizeof(macro_code), "T%.0f", t->value);
     } else if (g && (g->value == 28.1 || g->value == 30.1)) {
         snprintf(macro_code, sizeof(macro_code), "G%.1f", g->value);
     }
 
-    if (macro_code[0]) {
-        gcode_macro_t macro;
-        if (gcode_macros_find(macro_code, &macro) == ESP_OK) {
-            char *saveptr = NULL;
-            char *part = strtok_r(macro.body, "\r\n", &saveptr);
-            while (part) {
-                while (*part == ' ' || *part == '\t') ++part;
-                trim(part);
-                if (*part && *part != ';' && result->count < UPPER_GCODE_MAX_EXPANSION) {
-                    strlcpy(result->commands[result->count++], part, UPPER_GCODE_COMMAND_SIZE);
-                } else if (*part && *part != ';') {
-                    return ESP_ERR_NO_MEM;
-                }
-                part = strtok_r(NULL, "\r\n", &saveptr);
+    if (macro_code[0] && !found)
+        found = gcode_macros_find(macro_code, &macro) == ESP_OK;
+
+    if (found) {
+        char *saveptr = NULL;
+        char *part = strtok_r(macro.body, "\r\n", &saveptr);
+        while (part) {
+            while (*part == ' ' || *part == '\t') ++part;
+            trim(part);
+            if (*part && *part != ';' && result->count < UPPER_GCODE_MAX_EXPANSION) {
+                strlcpy(result->commands[result->count++], part, UPPER_GCODE_COMMAND_SIZE);
+            } else if (*part && *part != ';') {
+                return ESP_ERR_NO_MEM;
             }
-            result->macro_expanded = 1;
-            return ESP_OK;
+            part = strtok_r(NULL, "\r\n", &saveptr);
         }
+        result->macro_expanded = 1;
+        return ESP_OK;
     }
 
     /* Keep source semantics intact for the GRBL-native command subset. */
