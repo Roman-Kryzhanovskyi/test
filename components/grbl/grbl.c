@@ -3,6 +3,7 @@
 
 #include "grbl.h"
 #include "uart1.h"
+#include "gcode_macros.h"
 
 #include <string.h>
 #include <stddef.h>
@@ -329,6 +330,14 @@ esp_err_t grbl_init(void)
     if (s_access_mutex == NULL) {
         ESP_LOGE(TAG, "Failed to create access mutex");
         return ESP_ERR_NO_MEM;
+    }
+
+    err = gcode_macros_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "G-code macro storage initialization failed: %s", esp_err_to_name(err));
+        vSemaphoreDelete(s_access_mutex);
+        s_access_mutex = NULL;
+        return err;
     }
 
     s_baudrate = grbl_nvs_load_u32("baudrate", GRBL_DEFAULT_BAUDRATE);
