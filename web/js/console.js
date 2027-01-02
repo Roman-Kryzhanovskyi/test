@@ -132,8 +132,8 @@
             const result = await post("/send", { session, command: value });
             (result.lines || []).forEach(line => logLine(line, line.startsWith("error:") || line.startsWith("ALARM:") ? "console-error" : "console-response"));
             if (result.status !== "ok") throw new Error(result.status);
-            if (/^M5\\b/i.test(value)) { penDown = false; if (stateItems[1]) stateItems[1].textContent = "Вгору"; }
-            if (/^M3\\b/i.test(value)) { penDown = true; if (stateItems[1]) stateItems[1].textContent = "Вниз"; }
+            if (/^M5\b/i.test(value)) { penDown = false; if (stateItems[1]) stateItems[1].textContent = "Вгору"; }
+            if (/^M3\b/i.test(value)) { penDown = true; if (stateItems[1]) stateItems[1].textContent = "Вниз"; }
             if (!history.includes(value)) history.unshift(value);
         } catch (error) {
             logLine("Помилка: " + error.message, "console-error");
