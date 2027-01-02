@@ -87,7 +87,7 @@
       <section class="card console-monitor-card">
         <div class="console-section-heading">
           <div class="card-title">Монітор консолі</div>
-          <span class="console-monitor-count">12 рядків</span>
+          <span class="console-monitor-count">до 50 рядків · вікно 12 рядків</span>
         </div>
         <div class="console-monitor" role="log" aria-label="Вивід команд GRBL">
           <div class="console-placeholder">Очікування підключення до контролера...</div>
@@ -112,7 +112,6 @@
       </section>
 
       <section class="card console-shortcuts-card">
-        <div class="card-title">Швидкі команди</div>
         <div class="console-button-groups">
           <div class="console-button-group">
             <div class="console-group-title">Стан і налаштування</div>
@@ -124,13 +123,6 @@
             </div>
           </div>
           <div class="console-button-group">
-            <div class="console-group-title">Керування</div>
-            <div class="console-shortcut-buttons">
-              <button type="button" class="secondary">Пауза · !</button>
-              <button type="button" class="secondary">Продовжити · ~</button>
-              <button type="button" class="secondary">Скидання · Ctrl-X</button>
-              <button type="button" class="secondary">Homing · $H</button>
-            </div>
             <div class="console-jog-settings">
               <label>Крок, мм
                 <input id="jog-step" type="number" min="0.01" max="100" step="0.1" value="1">
@@ -138,7 +130,6 @@
               <label>Швидкість, мм/хв
                 <input id="jog-feed" type="number" min="1" max="10000" step="10" value="1000">
               </label>
-              <span>Утримуйте напрямок для руху</span>
             </div>
             <div class="console-jog-buttons" aria-label="Напрямки переміщення">
               <button type="button" class="secondary jog-left" title="Ліворуч">← Ліворуч</button>
@@ -150,6 +141,11 @@
           <div class="console-button-group">
             <div class="console-group-title">Додаткові команди</div>
             <div class="console-shortcut-buttons">
+              <button type="button" class="secondary">Пауза · !</button>
+              <button type="button" class="secondary">Продовжити · ~</button>
+              <button type="button" class="secondary">Скидання · Ctrl-X</button>
+              <button type="button" class="secondary">Homing · $H</button>
+              <button type="button" class="secondary">Обнулити робочі координати</button>
               <button type="button" class="secondary">Перо вгору · M5</button>
               <button type="button" class="secondary">Перо вниз · M3</button>
               <button type="button" class="secondary">Відкрити GRBL</button>
