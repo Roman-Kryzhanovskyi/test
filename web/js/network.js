@@ -29,17 +29,21 @@ function updateActionButtonLabel() {
 
 function renderWifiStatus(data) {
     const apOnly = !!(data && data.ap_enabled && !data.connected);
+    const setupTransition = !!(data && (data.checking || (data.connected && data.ap_enabled)));
     const scanButton = document.getElementById("btn-scan");
     const scanHint = document.getElementById("scan-hint");
     const ssidSelect = document.getElementById("wifi-ssid-select");
     const manualField = document.getElementById("manual-ssid-field");
 
-    if (scanButton) scanButton.disabled = false;
+    if (scanButton) scanButton.disabled = setupTransition;
     if (scanHint) {
-        scanHint.textContent = apOnly
-            ? "Точка доступу залишається активною під час сканування та перевірки нової мережі."
-            : "Натисніть для пошуку доступних мереж";
+        scanHint.textContent = setupTransition
+            ? "Триває перевірка нової мережі. Сканування тимчасово призупинене."
+            : (apOnly
+                ? "Точка доступу залишається активною під час сканування та перевірки нової мережі."
+                : "Натисніть для пошуку доступних мереж");
     }
+    document.getElementById("btn-action").disabled = setupTransition;
     if (ssidSelect && ![...ssidSelect.options].some(option => option.value === "__manual__")) {
         const option = document.createElement("option");
         option.value = "__manual__";
