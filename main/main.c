@@ -150,7 +150,7 @@ static esp_err_t start_network_services(void)
     }
 
     s_services_started = true;
-    ESP_LOGI(TAG, "All network services started in sequence");
+    ESP_LOGI(TAG, "Network services started");
     print_memory_stats();
     return ESP_OK;
 
@@ -274,16 +274,6 @@ void app_main(void)
     /* Persistent filesystem is mounted before any subsystem can use it. */
     ESP_ERROR_CHECK(init_littlefs());
 
-    s_network_lifecycle_queue = xQueueCreate(1, sizeof(network_lifecycle_action_t));
-    ESP_ERROR_CHECK(s_network_lifecycle_queue ? ESP_OK : ESP_ERR_NO_MEM);
-
-    ESP_ERROR_CHECK(xTaskCreate(network_lifecycle_task,
-                                "network_lifecycle",
-                                4096,
-                                NULL,
-                                4,
-                                NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
-
     /* GRBL/UART initialization is independent of network availability. */
     err = grbl_init();
     if (err == ESP_OK) {
@@ -294,10 +284,20 @@ void app_main(void)
                  esp_err_to_name(err));
     }
 
+    s_network_lifecycle_queue = xQueueCreate(1, sizeof(network_lifecycle_action_t));
+    ESP_ERROR_CHECK(s_network_lifecycle_queue ? ESP_OK : ESP_ERR_NO_MEM);
+
+    ESP_ERROR_CHECK(xTaskCreate(network_lifecycle_task,
+                                "network_lifecycle",
+                                4096,
+                                NULL,
+                                4,
+                                NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+
     /* Wi-Fi is started only after storage, network core and GRBL are initialized. */
     ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config,
                                       app_wifi_event_callback,
                                       NULL));
 
-    ESP_LOGI(TAG, "Core, filesystem and GRBL initialization complete; waiting for STA IP or AP start");
+    ESP_LOGI(TAG, "Core, filesystem and Wi-Fi manager initialized; waiting for STA IP or AP start");
 }
