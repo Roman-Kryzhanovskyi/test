@@ -12,7 +12,7 @@ static volatile bool s_ap_started;
 static bool s_sta_configured;
 static bool s_manual_disconnect;
 static bool s_reconfiguring;
-static bool s_keep_ap_after_connect = true;
+static bool s_pending_credentials;
 static uint8_t s_ap_max_connections = WIFI_MANAGER_AP_MAX_CONNECTIONS;
 static bool s_reconnect_task_running;
 static uint8_t s_retry_count;
@@ -202,6 +202,90 @@ static esp_err_t save_credentials(const char *ssid, const char *password)
                  esp_err_to_name(err));
     }
 
+    return err;
+}
+
+#define WIFI_PENDING_SSID_KEY "wifi_next_ssid"
+#define WIFI_PENDING_PASS_KEY "wifi_next_pass"
+
+static esp_err_t save_pending_credentials(const char *ssid, const char *password)
+{
+    nvs_handle_t handle;
+    esp_err_t err;
+    if (!ssid || !password || ssid[0] == '\0') return ESP_ERR_INVALID_ARG;
+    err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+    err = nvs_set_str(handle, WIFI_PENDING_SSID_KEY, ssid);
+    if (err == ESP_OK) err = nvs_set_str(handle, WIFI_PENDING_PASS_KEY, password);
+    if (err == ESP_OK) err = nvs_commit(handle);
+    nvs_close(handle);
+    return err;
+}
+
+static esp_err_t load_pending_credentials(char *ssid, size_t ssid_size,
+                                          char *password, size_t password_size)
+{
+    nvs_handle_t handle;
+    esp_err_t err;
+    if (!ssid || !password || !ssid_size || !password_size) return ESP_ERR_INVALID_ARG;
+    ssid[0] = '\0';
+    password[0] = '\0';
+    err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READONLY, &handle);
+    if (err != ESP_OK) return err;
+    err = nvs_get_str(handle, WIFI_PENDING_SSID_KEY, ssid, &ssid_size);
+    if (err == ESP_OK) {
+        err = nvs_get_str(handle, WIFI_PENDING_PASS_KEY, password, &password_size);
+        if (err == ESP_ERR_NVS_NOT_FOUND) {
+            password[0] = '\0';
+            err = ESP_OK;
+        }
+    }
+    nvs_close(handle);
+    return err;
+}
+
+static esp_err_t clear_pending_credentials(void)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+    esp_err_t ssid_err = nvs_erase_key(handle, WIFI_PENDING_SSID_KEY);
+    esp_err_t pass_err = nvs_erase_key(handle, WIFI_PENDING_PASS_KEY);
+    if (ssid_err != ESP_OK && ssid_err != ESP_ERR_NVS_NOT_FOUND) err = ssid_err;
+    else if (pass_err != ESP_OK && pass_err != ESP_ERR_NVS_NOT_FOUND) err = pass_err;
+    else err = ESP_OK;
+    if (err == ESP_OK) err = nvs_commit(handle);
+    nvs_close(handle);
+    return err;
+}
+
+static esp_err_t promote_pending_credentials(void)
+{
+    nvs_handle_t handle;
+    char ssid[WIFI_MANAGER_MAX_SSID_LEN + 1] = {0};
+    char password[WIFI_MANAGER_MAX_PASS_LEN + 1] = {0};
+    size_t ssid_size = sizeof(ssid);
+    size_t password_size = sizeof(password);
+    esp_err_t err = nvs_open(WIFI_MANAGER_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+    err = nvs_get_str(handle, WIFI_PENDING_SSID_KEY, ssid, &ssid_size);
+    if (err == ESP_OK) {
+        err = nvs_get_str(handle, WIFI_PENDING_PASS_KEY, password, &password_size);
+        if (err == ESP_ERR_NVS_NOT_FOUND) {
+            password[0] = '\0';
+            err = ESP_OK;
+        }
+    }
+    if (err == ESP_OK && ssid[0] != '\0')
+        err = nvs_set_str(handle, WIFI_MANAGER_NVS_SSID_KEY, ssid);
+    if (err == ESP_OK)
+        err = nvs_set_str(handle, WIFI_MANAGER_NVS_PASS_KEY, password);
+    if (err == ESP_OK) {
+        (void)nvs_erase_key(handle, WIFI_PENDING_SSID_KEY);
+        (void)nvs_erase_key(handle, WIFI_PENDING_PASS_KEY);
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
     return err;
 }
 
