@@ -347,7 +347,7 @@ function startDeviceReconnectMonitor() {
             }
         }
 
-        if (Date.now() - startedAt < 120000) {
+        if (Date.now() - startedAt < 180000) {
             setTimeout(retry, 1200);
         } else {
             statusText.textContent = candidateVerified
