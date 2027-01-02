@@ -54,6 +54,11 @@ bool wifi_manager_is_ap_active(void)
     return s_ap_started;
 }
 
+bool wifi_manager_is_setup_mode(void)
+{
+    return s_ap_started || s_pending_credentials;
+}
+
 esp_err_t wifi_manager_get_sta_ip_info(esp_netif_ip_info_t *ip_info)
 {
     if (!ip_info || !s_sta_netif) {
