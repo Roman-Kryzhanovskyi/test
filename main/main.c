@@ -53,15 +53,13 @@
 
 static const char *TAG = "HPGL_PLOTTER";
 
-static bool s_sta_ready = false;
-// static bool s_webserver_ready;
 static bool s_services_started;
+static bool s_grbl_initialized;
 static httpd_handle_t s_http_server;
 static QueueHandle_t s_network_lifecycle_queue;
 
 typedef enum {
-    NETWORK_LIFECYCLE_START,
-    NETWORK_LIFECYCLE_STOP,
+    NETWORK_LIFECYCLE_RECONCILE
 } network_lifecycle_action_t;
 
 /*void uart_test_task(void *arg)
@@ -263,118 +261,137 @@ static esp_err_t start_webserver(void)
 /* NETWORK SERVICES                                                          */
 /* ========================================================================== */
 
+static void stop_network_services(void);
+
 static esp_err_t start_network_services(void)
 {
-    if (s_services_started) {
-        return ESP_OK;
-    }
-
-    if (!tcp_9100_is_stopped()) {
-        ESP_LOGW(TAG, "Старий TCP-сервер ще зупиняється");
+    if (s_services_started) return ESP_OK;
+    if (!wifi_manager_is_connected() && !wifi_manager_is_ap_active())
         return ESP_ERR_INVALID_STATE;
+
+    esp_err_t err;
+
+    /* GRBL is hardware-dependent, but its startup is deliberately gated
+       behind a usable STA connection or a started AP. */
+    if (!s_grbl_initialized) {
+        err = grbl_init();
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "GRBL initialization failed: %s", esp_err_to_name(err));
+            return err;
+        }
+        s_grbl_initialized = true;
     }
 
-    esp_err_t err = tcp_9101_start();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "TCP 9101 start: %s", esp_err_to_name(err));
-        return err;
-    }
-
+    /* Each start function returns only after its listener is bound/listening. */
     err = tcp_9100_start(&s_printer_tcp_config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "TCP 9100 start: %s", esp_err_to_name(err));
-        return err;
+        goto rollback;
     }
 
+    err = tcp_9101_start();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "TCP 9101 start: %s", esp_err_to_name(err));
+        goto rollback;
+    }
 
     if (!s_http_server) {
         err = start_webserver();
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "WEB server start: %s", esp_err_to_name(err));
-            return err;
+            ESP_LOGE(TAG, "HTTP server start: %s", esp_err_to_name(err));
+            goto rollback;
         }
+    }
+
+    if (!s_http_server) {
+        err = ESP_ERR_INVALID_STATE;
+        ESP_LOGE(TAG, "HTTP server is required by the printer discovery service");
+        goto rollback;
     }
 
     err = printer_start(s_http_server);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Помилка запуску мережевих сервісів принтера: %s",esp_err_to_name(err));
-        httpd_stop(s_http_server);
-        s_http_server = NULL;
-        return err;
+        ESP_LOGE(TAG, "Printer discovery start: %s", esp_err_to_name(err));
+        goto rollback;
     }
 
     s_services_started = true;
-    ESP_LOGI(TAG, "Мережеві сервіси запущено");
+    ESP_LOGI(TAG, "All network services started in sequence");
+    print_memory_stats();
     return ESP_OK;
+
+rollback:
+    stop_network_services();
+    return err;
 }
 
-static void stop_network_services(bool stop_http)
+static void stop_network_services(void)
 {
-    if (stop_http && s_http_server) {
+    /* Reverse startup order. Stop discovery before its HTTP endpoints. */
+    printer_stop();
+
+    if (s_http_server) {
         httpd_stop(s_http_server);
         s_http_server = NULL;
     }
 
+    tcp_9101_stop();
     tcp_9100_stop();
-    for (int attempt = 0; attempt < 50 && !tcp_9100_is_stopped(); ++attempt) {
+
+    for (int attempt = 0; attempt < 50; ++attempt) {
+        if (tcp_9101_is_stopped() && tcp_9100_is_stopped()) break;
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 
-    printer_stop();
-
     if (s_services_started) {
-        ESP_LOGI(TAG, "Мережеві сервіси зупинено");
+        ESP_LOGI(TAG, "Network services stopped");
     }
     s_services_started = false;
 }
 
 static void app_wifi_event_callback(wifi_manager_event_t event, void *context)
 {
+    (void)event;
     (void)context;
 
-    network_lifecycle_action_t action;
-    bool send_action = true;
-
-    if (event == WIFI_MANAGER_EVENT_STA_CONNECTED) {
-        s_sta_ready = true;
-        action = NETWORK_LIFECYCLE_START;
-    } else if (event == WIFI_MANAGER_EVENT_AP_STARTED) {
-        action = NETWORK_LIFECYCLE_START;
-    } else if (event == WIFI_MANAGER_EVENT_STA_DISCONNECTED) {
-        s_sta_ready = false;
-        ESP_LOGI(TAG, "Wi-Fi STA втратила з'єднання; менеджер виконує перепідключення");
-        action = NETWORK_LIFECYCLE_STOP;
-    } else if (event == WIFI_MANAGER_EVENT_AP_STOPPED) {
-        if (!wifi_manager_is_connected()) {
-            action = NETWORK_LIFECYCLE_STOP;
-        } else {
-            send_action = false;
-        }
-    } else {
-        send_action = false;
-    }
-
-    if (send_action && s_network_lifecycle_queue) {
-        (void)xQueueSend(s_network_lifecycle_queue, &action, 0);
+    /* Keep only the latest state-change notification; the task checks the
+       actual STA/AP state, so stale START/STOP events cannot undo newer state. */
+    if (s_network_lifecycle_queue) {
+        network_lifecycle_action_t action = NETWORK_LIFECYCLE_RECONCILE;
+        (void)xQueueOverwrite(s_network_lifecycle_queue, &action);
     }
 }
 
 static void network_lifecycle_task(void *argument)
 {
     (void)argument;
-
     network_lifecycle_action_t action;
+
     while (xQueueReceive(s_network_lifecycle_queue, &action, portMAX_DELAY) == pdTRUE) {
+        (void)action;
         vTaskDelay(pdMS_TO_TICKS(100));
 
-        if (action == NETWORK_LIFECYCLE_START) {
-            (void)start_network_services();
-        } else {
-            stop_network_services(!wifi_manager_is_ap_active());
+        const bool network_ready =
+            wifi_manager_is_connected() || wifi_manager_is_ap_active();
+
+        if (network_ready) {
+            if (!s_services_started) {
+                esp_err_t err = start_network_services();
+                if (err != ESP_OK) {
+                    ESP_LOGE(TAG, "Service startup will be retried: %s",
+                             esp_err_to_name(err));
+                    vTaskDelay(pdMS_TO_TICKS(1000));
+                    if (s_network_lifecycle_queue) {
+                        network_lifecycle_action_t retry = NETWORK_LIFECYCLE_RECONCILE;
+                        (void)xQueueOverwrite(s_network_lifecycle_queue, &retry);
+                    }
+                }
+            }
+        } else if (s_services_started || s_http_server ||
+                   !tcp_9100_is_stopped() || !tcp_9101_is_stopped()) {
+            stop_network_services();
         }
     }
-
-    vTaskDelete(NULL);
 }
 
 void print_memory_stats(void) {
@@ -410,38 +427,33 @@ void print_memory_stats(void) {
 void app_main(void)
 {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES ||
+        err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
 
-    /* GRBL Manager and UART1 are initialized independently of networking. */
-    err = grbl_init();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Помилка ініціалізації GRBL: %s", esp_err_to_name(err));
-        ESP_ERROR_CHECK(err);
-    }
-
+    /* Core networking prerequisites. No network service starts before Wi-Fi. */
     ESP_ERROR_CHECK(init_littlefs());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-    s_network_lifecycle_queue = xQueueCreate(8, sizeof(network_lifecycle_action_t));
-    ESP_ERROR_CHECK(s_network_lifecycle_queue ? ESP_OK : ESP_FAIL);
+    s_network_lifecycle_queue = xQueueCreate(1, sizeof(network_lifecycle_action_t));
+    ESP_ERROR_CHECK(s_network_lifecycle_queue ? ESP_OK : ESP_ERR_NO_MEM);
+
     ESP_ERROR_CHECK(xTaskCreate(network_lifecycle_task,
                                 "network_lifecycle",
                                 4096,
                                 NULL,
                                 4,
-                                NULL) == pdPASS ? ESP_OK : ESP_FAIL);
+                                NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 
-    ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config, app_wifi_event_callback, NULL));
-    while (!s_services_started) {
-        vTaskDelay(pdMS_TO_TICKS(100));
-    }
+    /* Wi-Fi starts last among the prerequisites. The lifecycle task waits for
+       STA_GOT_IP or WIFI_EVENT_AP_START before initializing GRBL and services. */
+    ESP_ERROR_CHECK(wifi_manager_init(&s_wifi_config,
+                                      app_wifi_event_callback,
+                                      NULL));
 
-    print_memory_stats();
-
-    // xTaskCreate(uart_test_task,"uart_test",2048,NULL,5,NULL);
+    ESP_LOGI(TAG, "Core and filesystem ready; waiting for STA IP or AP start");
 }
