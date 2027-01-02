@@ -1017,45 +1017,135 @@ static esp_err_t grbl_web_defaults_get_handler(httpd_req_t *req)
     return err;
 }
 
-/* Single GRBL settings archive stored in NVS. */
+/* Two GRBL settings banks stored in NVS. Legacy "settings" migrates to bank1. */
 static esp_err_t grbl_web_archive_get_handler(httpd_req_t *req)
 {
+    char query[32] = {0};
+    char bank_text[8] = {0};
+    uint8_t bank = 1;
+    const char *key;
     nvs_handle_t handle;
-    esp_err_t err = nvs_open("grblarc", NVS_READONLY, &handle);
+    esp_err_t err;
+    size_t size = 0;
+    char *json;
+
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "bank", bank_text, sizeof(bank_text)) == ESP_OK) {
+        int parsed = atoi(bank_text);
+        if (parsed != 1 && parsed != 2) {
+            return grbl_web_send_error(req, "400 Bad Request", "invalid_bank");
+        }
+        bank = (uint8_t)parsed;
+    }
+
+    key = (bank == 1) ? "bank1" : "bank2";
+    err = nvs_open("grblarc", NVS_READONLY, &handle);
     if (err != ESP_OK) {
         httpd_resp_set_status(req, "404 Not Found");
         httpd_resp_set_type(req, "application/json");
         return httpd_resp_sendstr(req, "{\"status\":\"archive_empty\"}");
     }
-    size_t size = 0;
-    err = nvs_get_str(handle, "settings", NULL, &size);
+
+    err = nvs_get_str(handle, key, NULL, &size);
+
+    /* Preserve the old single archive as bank 1 on first access after upgrade. */
+    if ((err == ESP_ERR_NVS_NOT_FOUND || err != ESP_OK) && bank == 1) {
+        size = 0;
+        err = nvs_get_str(handle, "settings", NULL, &size);
+        if (err == ESP_OK && size > 0 && size <= GRBL_WEB_REQUEST_SIZE) {
+            json = malloc(size);
+            if (json == NULL) {
+                nvs_close(handle);
+                return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
+            }
+            err = nvs_get_str(handle, "settings", json, &size);
+            nvs_close(handle);
+            if (err != ESP_OK) {
+                free(json);
+                return grbl_web_send_error(req, "500 Internal Server Error", "archive_read_error");
+            }
+
+            nvs_handle_t write_handle;
+            if (nvs_open("grblarc", NVS_READWRITE, &write_handle) == ESP_OK) {
+                esp_err_t save_err = nvs_set_str(write_handle, "bank1", json);
+                if (save_err == ESP_OK) save_err = nvs_commit(write_handle);
+                nvs_close(write_handle);
+                if (save_err != ESP_OK) {
+                    free(json);
+                    return grbl_web_send_error(req, "500 Internal Server Error", "archive_migration_error");
+                }
+            }
+
+            cJSON *legacy_root = cJSON_Parse(json);
+            cJSON *legacy_settings = legacy_root
+                ? cJSON_GetObjectItemCaseSensitive(legacy_root, "settings") : NULL;
+            cJSON *item = NULL;
+            cJSON_ArrayForEach(item, legacy_settings) {
+                cJSON *id = cJSON_GetObjectItemCaseSensitive(item, "id");
+                cJSON *value = cJSON_GetObjectItemCaseSensitive(item, "value");
+                if (cJSON_IsNumber(id) && cJSON_IsNumber(value) &&
+                    id->valuedouble >= 0 && id->valuedouble <= 65535 &&
+                    id->valuedouble == (double)(uint16_t)id->valuedouble &&
+                    isfinite(value->valuedouble)) {
+                    (void)grbl_set_setting_bank(1, (uint16_t)id->valuedouble,
+                                                 (float)value->valuedouble);
+                }
+            }
+            cJSON_Delete(legacy_root);
+            httpd_resp_set_type(req, "application/json");
+            err = httpd_resp_sendstr(req, json);
+            free(json);
+            return err;
+        }
+    }
+
     if (err != ESP_OK || size == 0 || size > GRBL_WEB_REQUEST_SIZE) {
         nvs_close(handle);
         httpd_resp_set_status(req, "404 Not Found");
         httpd_resp_set_type(req, "application/json");
         return httpd_resp_sendstr(req, "{\"status\":\"archive_empty\"}");
     }
-    char *json = malloc(size);
+
+    json = malloc(size);
     if (json == NULL) {
         nvs_close(handle);
         return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
     }
-    err = nvs_get_str(handle, "settings", json, &size);
+    err = nvs_get_str(handle, key, json, &size);
     nvs_close(handle);
     if (err != ESP_OK) {
         free(json);
         return grbl_web_send_error(req, "500 Internal Server Error", "archive_read_error");
     }
+
+    /* Keep the GRBL Manager's in-memory two-column table in sync with NVS. */
+    cJSON *root = cJSON_Parse(json);
+    cJSON *settings = root ? cJSON_GetObjectItemCaseSensitive(root, "settings") : NULL;
+    cJSON *item = NULL;
+    cJSON_ArrayForEach(item, settings) {
+        cJSON *id = cJSON_GetObjectItemCaseSensitive(item, "id");
+        cJSON *value = cJSON_GetObjectItemCaseSensitive(item, "value");
+        if (cJSON_IsNumber(id) && cJSON_IsNumber(value) &&
+            id->valuedouble >= 0 && id->valuedouble <= 65535 &&
+            id->valuedouble == (double)(uint16_t)id->valuedouble &&
+            isfinite(value->valuedouble)) {
+            (void)grbl_set_setting_bank(bank, (uint16_t)id->valuedouble,
+                                         (float)value->valuedouble);
+        }
+    }
+    cJSON_Delete(root);
+
     httpd_resp_set_type(req, "application/json");
-    esp_err_t result = httpd_resp_sendstr(req, json);
+    err = httpd_resp_sendstr(req, json);
     free(json);
-    return result;
+    return err;
 }
 
 static esp_err_t grbl_web_archive_post_handler(httpd_req_t *req)
 {
     if (req->content_len == 0 || req->content_len >= GRBL_WEB_REQUEST_SIZE)
         return grbl_web_send_error(req, "400 Bad Request", "invalid_request_size");
+
     char body[GRBL_WEB_REQUEST_SIZE];
     size_t received = 0;
     while (received < req->content_len) {
@@ -1064,39 +1154,71 @@ static esp_err_t grbl_web_archive_post_handler(httpd_req_t *req)
         received += (size_t)ret;
     }
     body[received] = '\0';
+
     cJSON *root = cJSON_Parse(body);
+    cJSON *bank_item = root ? cJSON_GetObjectItemCaseSensitive(root, "bank") : NULL;
     cJSON *settings = root ? cJSON_GetObjectItemCaseSensitive(root, "settings") : NULL;
-    if (!cJSON_IsArray(settings) || cJSON_GetArraySize(settings) == 0) {
+    uint8_t bank = cJSON_IsNumber(bank_item) ? (uint8_t)bank_item->valueint : 1;
+
+    if ((bank != 1 && bank != 2) || !cJSON_IsArray(settings) ||
+        cJSON_GetArraySize(settings) == 0) {
         cJSON_Delete(root);
-        return grbl_web_send_error(req, "400 Bad Request", "invalid_settings");
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_settings_or_bank");
     }
+
     cJSON *item = NULL;
     cJSON_ArrayForEach(item, settings) {
         cJSON *id = cJSON_GetObjectItemCaseSensitive(item, "id");
         cJSON *value = cJSON_GetObjectItemCaseSensitive(item, "value");
         if (!cJSON_IsNumber(id) || id->valuedouble < 0 || id->valuedouble > 65535 ||
-            id->valuedouble != (double)(uint32_t)id->valuedouble ||
-            !cJSON_IsNumber(value) || !isfinite(value->valuedouble)) {
+            id->valuedouble != (double)(uint16_t)id->valuedouble ||
+            !cJSON_IsNumber(value) || !isfinite(value->valuedouble) ||
+            grbl_get_setting_bank(bank, (uint16_t)id->valuedouble, &(float){0}) == ESP_ERR_NOT_FOUND) {
             cJSON_Delete(root);
             return grbl_web_send_error(req, "400 Bad Request", "invalid_setting");
         }
     }
+
     char *json = cJSON_PrintUnformatted(root);
+    if (json == NULL) {
+        cJSON_Delete(root);
+        return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
+    }
     cJSON_Delete(root);
-    if (json == NULL) return grbl_web_send_error(req, "500 Internal Server Error", "out_of_memory");
+
     if (strlen(json) + 1 > GRBL_WEB_REQUEST_SIZE) {
         free(json);
         return grbl_web_send_error(req, "413 Payload Too Large", "archive_too_large");
     }
+
+    const char *key = (bank == 1) ? "bank1" : "bank2";
     nvs_handle_t handle;
     esp_err_t err = nvs_open("grblarc", NVS_READWRITE, &handle);
     if (err == ESP_OK) {
-        err = nvs_set_str(handle, "settings", json);
+        err = nvs_set_str(handle, key, json);
         if (err == ESP_OK) err = nvs_commit(handle);
         nvs_close(handle);
     }
+    if (err != ESP_OK) {
+        free(json);
+        return grbl_web_send_error(req, "500 Internal Server Error", "archive_save_error");
+    }
+
+    /* Update the corresponding column in the GRBL Manager array. */
+    cJSON *saved_root = cJSON_Parse(json);
+    cJSON *saved_settings = saved_root
+        ? cJSON_GetObjectItemCaseSensitive(saved_root, "settings") : NULL;
+    cJSON_ArrayForEach(item, saved_settings) {
+        cJSON *id = cJSON_GetObjectItemCaseSensitive(item, "id");
+        cJSON *value = cJSON_GetObjectItemCaseSensitive(item, "value");
+        if (cJSON_IsNumber(id) && cJSON_IsNumber(value)) {
+            (void)grbl_set_setting_bank(bank, (uint16_t)id->valuedouble,
+                                         (float)value->valuedouble);
+        }
+    }
+    cJSON_Delete(saved_root);
     free(json);
-    if (err != ESP_OK) return grbl_web_send_error(req, "500 Internal Server Error", "archive_save_error");
+
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"status\":\"ok\"}");
 }
