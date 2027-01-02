@@ -5,6 +5,7 @@
 static const char *TAG = "WIFI_MANAGER";
 
 static esp_netif_t *s_sta_netif;
+static esp_netif_t *s_ap_netif;
 static bool s_initialized;
 static bool s_sta_connected;
 static bool s_ap_started;
@@ -67,6 +68,16 @@ esp_err_t wifi_manager_get_sta_ip_info(esp_netif_ip_info_t *ip_info)
 
     memset(ip_info, 0, sizeof(*ip_info));
     return esp_netif_get_ip_info(s_sta_netif, ip_info);
+}
+
+esp_err_t wifi_manager_get_ap_ip_info(esp_netif_ip_info_t *ip_info)
+{
+    if (!ip_info || !s_ap_netif) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    memset(ip_info, 0, sizeof(*ip_info));
+    return esp_netif_get_ip_info(s_ap_netif, ip_info);
 }
 
 esp_err_t wifi_manager_get_status(wifi_manager_status_t *status)
@@ -863,9 +874,9 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
     /* Створення мережевих інтерфейсів */
     s_sta_netif = esp_netif_create_default_wifi_sta();
 
-    esp_netif_t *ap_netif = esp_netif_create_default_wifi_ap();
+    s_ap_netif = esp_netif_create_default_wifi_ap();
 
-    if (!s_sta_netif || !ap_netif) {
+    if (!s_sta_netif || !s_ap_netif) {
         ESP_LOGE(TAG, "Не вдалося створити STA/AP netif");
         return ESP_FAIL;
     }
