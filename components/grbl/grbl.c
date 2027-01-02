@@ -115,7 +115,7 @@ static grbl_setting_t s_settings[GRBL_SETTINGS_COUNT] = {
     { 122,  GRBL_DEFAULT_122, 0.0f, false, { 0.0f, 0.0f }, { false, false } },
     { 130,  GRBL_DEFAULT_130, 0.0f, false, { 0.0f, 0.0f }, { false, false } },
     { 131,  GRBL_DEFAULT_131, 0.0f, false, { 0.0f, 0.0f }, { false, false } },
-    { 132,  GRBL_DEFAULT_132, 0.0f, false }
+    { 132,  GRBL_DEFAULT_132, 0.0f, false, { 0.0f, 0.0f }, { false, false } }
 };
 
 /* RX callbacks for each owner */
@@ -321,6 +321,8 @@ static void grbl_uart_rx_callback(uart1_rx_event_t event,size_t length,void *con
 
 esp_err_t grbl_init(void)
 {
+    esp_err_t err;
+
     if (s_status != GRBL_STATUS_UNINITIALIZED) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -342,7 +344,7 @@ esp_err_t grbl_init(void)
     }
 
     s_baudrate = grbl_nvs_load_u32("baudrate", GRBL_DEFAULT_BAUDRATE);
-    esp_err_t err = uart1_init(s_baudrate);
+    err = uart1_init(s_baudrate);
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "UART initialization failed: %s",esp_err_to_name(err));
