@@ -7,6 +7,16 @@
 #include <string.h>
 #include "gcode_macros.h"
 
+static void format_macro_code(char prefix, double value, char *out, size_t size)
+{
+    char number[24];
+    snprintf(number, sizeof(number), "%.3f", value);
+    size_t n = strlen(number);
+    while (n && number[n - 1] == '0') number[--n] = '\0';
+    if (n && number[n - 1] == '.') number[--n] = '\0';
+    snprintf(out, size, "%c%s", prefix, number);
+}
+
 static void trim(char *s)
 {
     size_t n = strlen(s);
@@ -41,12 +51,12 @@ esp_err_t upper_gcode_prepare(const char *line, upper_gcode_result_t *result)
     } else if (m && m->value == 6.0) {
         strlcpy(macro_code, "M6", sizeof(macro_code));
     } else if (m) {
-        snprintf(macro_code, sizeof(macro_code), "M%.3g", m->value);
+        if (m->value >= 0.0) format_macro_code('M', m->value, macro_code, sizeof(macro_code));
     } else if (t && t->value >= 0.0 && t->value <= 999.0 &&
                floor(t->value) == t->value) {
         snprintf(macro_code, sizeof(macro_code), "T%.0f", t->value);
     } else if (g && (g->value == 28.1 || g->value == 30.1)) {
-        snprintf(macro_code, sizeof(macro_code), "G%.1f", g->value);
+        format_macro_code('G', g->value, macro_code, sizeof(macro_code));
     }
 
     if (macro_code[0] && !found)
