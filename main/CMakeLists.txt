@@ -3,6 +3,7 @@ idf_component_register(
         "main.c"
         "grbl_web.c"
         "console_web.c"
+        "macros_web.c"
     INCLUDE_DIRS "."
     REQUIRES
         network_printer
