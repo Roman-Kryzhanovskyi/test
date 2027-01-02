@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "main.c"
         "grbl_web.c"
+        "console_web.c"
     INCLUDE_DIRS "."
     REQUIRES
         network_printer
