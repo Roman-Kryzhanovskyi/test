@@ -517,6 +517,35 @@ static bool json_get_string(const char *json,
     return true;
 }
 
+static bool json_get_uint32(const char *json, const char *key, uint32_t *value)
+{
+    char pattern[64];
+    if (!json || !key || !value ||
+        snprintf(pattern, sizeof(pattern), "\"%s\"", key) >= (int)sizeof(pattern))
+        return false;
+
+    const char *p = strstr(json, pattern);
+    if (!p) return false;
+    p += strlen(pattern);
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (*p++ != ':') return false;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (*p < '0' || *p > '9') return false;
+
+    uint32_t result = 0;
+    do {
+        uint32_t digit = (uint32_t)(*p - '0');
+        if (result > (UINT32_MAX - digit) / 10U) return false;
+        result = result * 10U + digit;
+        ++p;
+    } while (*p >= '0' && *p <= '9');
+
+    if (*p != ',' && *p != '}' && *p != ' ' && *p != '\r' && *p != '\n')
+        return false;
+    *value = result;
+    return true;
+}
+
 static bool read_request_body(httpd_req_t *req,
                               char *buffer,
                               size_t capacity)
@@ -1247,6 +1276,8 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
     char auth_mode[24] = {0};
     char escaped_ssid[96];
     char response[192];
+    uint32_t requested_retries = WIFI_MANAGER_MAX_STA_RETRIES;
+    uint32_t requested_delay_ms = WIFI_MANAGER_RETRY_DELAY_MS;
 
     if (!read_request_body(req, body, sizeof(body))) {
         httpd_resp_set_status(req, "400 Bad Request");
@@ -1271,8 +1302,20 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
     (void)json_get_string(body, "auth_mode", auth_mode, sizeof(auth_mode));
     wifi_auth_mode_t selected_auth = parse_auth_mode(auth_mode, password);
 
-    /* Save as pending. It becomes the active configuration only after DHCP. */
-    esp_err_t err = save_pending_credentials(ssid, password, selected_auth);
+    if (!json_get_uint32(body, "max_retries", &requested_retries) ||
+        !json_get_uint32(body, "retry_delay_ms", &requested_delay_ms) ||
+        requested_retries < 5 || requested_retries > 10 ||
+        requested_delay_ms < 1000 || requested_delay_ms > 5000) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"invalid_retry_policy\"}");
+        return ESP_OK;
+    }
+
+    /* Candidate credentials and retry policy are committed only after DHCP. */
+    esp_err_t err = save_pending_credentials(ssid, password, selected_auth,
+                                             (uint8_t)requested_retries,
+                                             requested_delay_ms);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Не вдалося зберегти тимчасові Wi-Fi параметри: %s",
                  esp_err_to_name(err));
@@ -1365,24 +1408,28 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
                  sizeof(response),
                  "{\"connected\":%s,\"ssid\":\"%s\","
                  "\"ip\":\"%s\",\"rssi\":%d,\"ap_enabled\":%s,"
-                 "\"ap_ssid\":\"%s\"}",
+                 "\"ap_ssid\":\"%s\",\"max_retries\":%u,\"retry_delay_ms\":%u}",
                  status.sta_connected ? "true" : "false",
                  escaped_ssid,
                  status.ip,
                  status.rssi,
                  status.ap_active ? "true" : "false",
-                 escaped_ap_ssid);
+                 escaped_ap_ssid,
+                 (unsigned)s_max_retries,
+                 (unsigned)s_retry_delay_ms);
     } else {
         snprintf(response,
                  sizeof(response),
                  "{\"connected\":%s,\"ssid\":\"%s\","
                  "\"ip\":\"%s\",\"rssi\":null,\"ap_enabled\":%s,"
-                 "\"ap_ssid\":\"%s\"}",
+                 "\"ap_ssid\":\"%s\",\"max_retries\":%u,\"retry_delay_ms\":%u}",
                  status.sta_connected ? "true" : "false",
                  escaped_ssid,
                  status.ip,
                  status.ap_active ? "true" : "false",
-                 escaped_ap_ssid);
+                 escaped_ap_ssid,
+                 (unsigned)s_max_retries,
+                 (unsigned)s_retry_delay_ms);
     }
 
     httpd_resp_set_type(req, "application/json");
