@@ -18,6 +18,7 @@ esp_err_t upper_gcode_prepare(const char *line, upper_gcode_result_t *result)
 {
     if (!line || !result) return ESP_ERR_INVALID_ARG;
     memset(result, 0, sizeof(*result));
+    if (strlen(line) >= GCODE_MAX_LINE) return ESP_ERR_INVALID_SIZE;
 
     gcode_block_t block;
     esp_err_t err = gcode_parse_block(line, &block);
