@@ -6,7 +6,7 @@
 // --- LittleFS ---
 #define LITTLEFS_BASE_PATH                    "/littlefs"
 #define LITTLEFS_PARTITION_LABEL              "storage"
-#define LITTLEFS_FORMAT_IF_MOUNT_FAILED       1
+#define LITTLEFS_FORMAT_IF_MOUNT_FAILED       0
 #define LITTLEFS_GROW_ON_MOUNT                0
 
 /* ========================================================================== */
