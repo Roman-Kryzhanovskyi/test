@@ -572,22 +572,6 @@ static esp_err_t upnp_get_scpd(httpd_req_t *req)
     return httpd_resp_send(req, upnp_scpd_xml, HTTPD_RESP_USE_STRLEN);
 }
 
-static bool body_has(const char *body, const char *tag, char *out, size_t out_size)
-{
-    char open_tag[64], close_tag[64];
-    snprintf(open_tag, sizeof(open_tag), "<%s>", tag);
-    snprintf(close_tag, sizeof(close_tag), "</%s>", tag);
-    const char *a = strstr(body, open_tag);
-    if (!a) return false;
-    a += strlen(open_tag);
-    const char *b = strstr(a, close_tag);
-    if (!b) return false;
-    size_t n = (size_t)(b-a);
-    if (n >= out_size) n = out_size-1;
-    memcpy(out, a, n); out[n] = 0;
-    return true;
-}
-
 static esp_err_t upnp_soap_control(httpd_req_t *req)
 {
     if (req->content_len == 0 || req->content_len > 4096)
