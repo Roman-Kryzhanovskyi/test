@@ -32,7 +32,7 @@
 #define WIFI_MANAGER_NVS_SSID_KEY "wifi_ssid"
 #define WIFI_MANAGER_NVS_PASS_KEY "wifi_pass"
 #define WIFI_MANAGER_MAX_SSID_LEN 32
-#define WIFI_MANAGER_MAX_PASS_LEN 64
+#define WIFI_MANAGER_MAX_PASS_LEN 63
 
 #ifdef __cplusplus
 extern "C" {
