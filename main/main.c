@@ -42,6 +42,8 @@ static bool s_services_started;
 static bool s_grbl_initialized;
 static httpd_handle_t s_http_server;
 static QueueHandle_t s_network_lifecycle_queue;
+static portMUX_TYPE s_network_lifecycle_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool s_network_restart_requested;
 
 typedef enum {
     NETWORK_LIFECYCLE_RECONCILE
@@ -167,11 +169,17 @@ static void stop_network_services(void)
 
 static void app_wifi_event_callback(wifi_manager_event_t event, void *context)
 {
-    (void)event;
     (void)context;
 
-    /* Keep only the latest state-change notification; the task checks the
-       actual STA/AP state, so stale START/STOP events cannot undo newer state. */
+    /* A link loss may be followed by a quick reconnect before the lifecycle
+       task runs. Preserve the disconnect so network-bound services are reset. */
+    if (event == WIFI_MANAGER_EVENT_STA_DISCONNECTED ||
+        event == WIFI_MANAGER_EVENT_AP_STOPPED) {
+        portENTER_CRITICAL(&s_network_lifecycle_mux);
+        s_network_restart_requested = true;
+        portEXIT_CRITICAL(&s_network_lifecycle_mux);
+    }
+
     if (s_network_lifecycle_queue) {
         network_lifecycle_action_t action = NETWORK_LIFECYCLE_RECONCILE;
         (void)xQueueOverwrite(s_network_lifecycle_queue, &action);
@@ -186,6 +194,15 @@ static void network_lifecycle_task(void *argument)
     while (xQueueReceive(s_network_lifecycle_queue, &action, portMAX_DELAY) == pdTRUE) {
         (void)action;
         vTaskDelay(pdMS_TO_TICKS(100));
+
+        portENTER_CRITICAL(&s_network_lifecycle_mux);
+        const bool restart_services = s_network_restart_requested;
+        s_network_restart_requested = false;
+        portEXIT_CRITICAL(&s_network_lifecycle_mux);
+
+        if (restart_services && s_services_started) {
+            stop_network_services();
+        }
 
         const bool network_ready =
             wifi_manager_is_connected() || wifi_manager_is_ap_active();
