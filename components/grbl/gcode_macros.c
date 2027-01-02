@@ -15,14 +15,22 @@ static bool s_initialized;
 
 int gcode_macro_code_valid(const char *code)
 {
-    if (!code || (toupper((unsigned char)code[0]) != 'G' &&
-                  toupper((unsigned char)code[0]) != 'M' &&
-                  toupper((unsigned char)code[0]) != 'T')) return 0;
-    if (!isdigit((unsigned char)code[1])) return 0;
-    for (size_t i = 2; code[i]; ++i) {
-        if (!isdigit((unsigned char)code[i]) && code[i] != '.') return 0;
+    if (!code || !code[0]) return 0;
+    char prefix = (char)toupper((unsigned char)code[0]);
+    if (prefix != 'G' && prefix != 'M' && prefix != 'T') return 0;
+    size_t len = strlen(code);
+    if (len < 2 || len >= GCODE_MACRO_CODE_SIZE || !isdigit((unsigned char)code[1]))
+        return 0;
+    bool dot_seen = false;
+    for (size_t i = 2; i < len; ++i) {
+        if (code[i] == '.') {
+            if (dot_seen || i == len - 1) return 0;
+            dot_seen = true;
+        } else if (!isdigit((unsigned char)code[i])) {
+            return 0;
+        }
     }
-    return strlen(code) < GCODE_MACRO_CODE_SIZE;
+    return 1;
 }
 
 static esp_err_t save_table(void)
