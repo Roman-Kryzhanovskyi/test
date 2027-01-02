@@ -1264,54 +1264,30 @@ static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
 
 static esp_err_t api_wifi_disconnect_handler(httpd_req_t *req)
 {
-    char body[128] = {0};
-
-    bool keep_ap = true;
-
-    char response[160];
-
-    if (req->content_len > 0 &&
-        (size_t)req->content_len < sizeof(body)) {
-
-        if (read_request_body(req, body, sizeof(body))) {
-            keep_ap = json_get_bool(body, "keep_ap", true);
-        }
-    }
-
     s_manual_disconnect = true;
     s_reconfiguring = true;
-
     s_sta_connected = false;
     s_sta_configured = false;
-
     s_connected_ssid[0] = '\0';
-
     strcpy(s_sta_ip, "0.0.0.0");
-
     s_retry_count = 0;
 
-    esp_wifi_disconnect();
-
-    if (!keep_ap) {
-        esp_wifi_set_mode(WIFI_MODE_AP);
-    } else if (!wifi_is_ap_mode_active()) {
-        esp_wifi_set_mode(WIFI_MODE_APSTA);
-    }
-
+    (void)esp_wifi_disconnect();
+    esp_err_t err = esp_wifi_set_mode(WIFI_MODE_AP);
     s_reconfiguring = false;
 
-    snprintf(response,
-             sizeof(response),
-             "{\"ok\":true,\"connected\":false,\"ap_enabled\":%s}",
-             wifi_is_ap_mode_active() ? "true" : "false");
+    if (err != ESP_OK) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"ap_start_failed\"}");
+        return ESP_OK;
+    }
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    httpd_resp_sendstr(req, response);
-
+    httpd_resp_sendstr(req, "{\"ok\":true,\"connected\":false,\"ap_enabled\":true}");
     return ESP_OK;
 }
-
 
 /* -------------------------------------------------------------------------- */
 /* HTTP API: статус                                                            */
@@ -1378,88 +1354,47 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req)
 static esp_err_t save_post_handler(httpd_req_t *req)
 {
     char body[512];
-
     char ssid_encoded[128] = {0};
     char password_encoded[128] = {0};
-
     char ssid[WIFI_MANAGER_MAX_SSID_LEN + 1] = {0};
     char password[WIFI_MANAGER_MAX_PASS_LEN + 1] = {0};
 
-    char *ssid_param;
-    char *password_param;
-
     if (!read_request_body(req, body, sizeof(body))) {
-        httpd_resp_send_err(req,
-                            HTTPD_400_BAD_REQUEST,
-                            "Invalid payload");
-
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid payload");
         return ESP_FAIL;
     }
 
-    ssid_param = strstr(body, "ssid=");
-    password_param = strstr(body, "&pass=");
-
+    char *ssid_param = strstr(body, "ssid=");
+    char *password_param = strstr(body, "&pass=");
     if (!ssid_param || !password_param) {
-        httpd_resp_send_err(req,
-                            HTTPD_400_BAD_REQUEST,
-                            "Missing ssid or pass");
-
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing ssid or pass");
         return ESP_FAIL;
     }
 
     *password_param = '\0';
-
-    strncpy(ssid_encoded,
-            ssid_param + 5,
-            sizeof(ssid_encoded) - 1);
-
-    strncpy(password_encoded,
-            password_param + 6,
-            sizeof(password_encoded) - 1);
-
-    url_decode(ssid,
-               sizeof(ssid),
-               ssid_encoded);
-
-    url_decode(password,
-               sizeof(password),
-               password_encoded);
+    strncpy(ssid_encoded, ssid_param + 5, sizeof(ssid_encoded) - 1);
+    strncpy(password_encoded, password_param + 6, sizeof(password_encoded) - 1);
+    url_decode(ssid, sizeof(ssid), ssid_encoded);
+    url_decode(password, sizeof(password), password_encoded);
 
     if (ssid[0] == '\0') {
-        httpd_resp_send_err(req,
-                            HTTPD_400_BAD_REQUEST,
-                            "SSID is empty");
-
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "SSID is empty");
         return ESP_FAIL;
     }
 
-    esp_err_t err = save_credentials(ssid, password);
-
+    esp_err_t err = save_pending_credentials(ssid, password);
     if (err != ESP_OK) {
-        httpd_resp_send_err(req,
-                            HTTPD_500_INTERNAL_SERVER_ERROR,
-                            "Failed to save credentials");
-
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to save credentials");
         return ESP_FAIL;
     }
 
-    ESP_LOGI(TAG,
-             "Збережено параметри мережі '%s' через /save",
-             ssid);
-
+    s_pending_credentials = true;
     httpd_resp_set_type(req, "text/html; charset=utf-8");
-
-    httpd_resp_sendstr(
-        req,
-        "<h3>Налаштування збережено! Перезавантаження...</h3>");
-
+    httpd_resp_sendstr(req, "<h3>Параметри прийнято. Перезапуск для перевірки мережі...</h3>");
     vTaskDelay(pdMS_TO_TICKS(1500));
-
     esp_restart();
-
     return ESP_OK;
 }
-
 
 /* -------------------------------------------------------------------------- */
 /* Реєстрація HTTP обробників                                                  */
