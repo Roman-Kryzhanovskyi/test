@@ -265,7 +265,7 @@ async function connectWifi() {
 
         isRestarting = true;
         statusText.textContent = "Перевіряю підключення до нової мережі...";
-        details.textContent = "ESP32 тимчасово працюватиме в AP+STA. Якщо підключення успішне, параметри буде збережено та пристрій перезапуститься в STA. Якщо ні — точка доступу залишиться доступною.";
+        details.textContent = "ESP32 тимчасово працюватиме в AP+STA. Якщо браузер втратить зв’язок, підключіться до Plotter_Setup та відкрийте 192.168.4.1. Після успішної перевірки пристрій перезапуститься у STA.";
         document.getElementById("wifi-status").classList.remove("connected");
         startDeviceReconnectMonitor();
     } catch (error) {
