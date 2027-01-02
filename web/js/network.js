@@ -62,7 +62,7 @@ function renderWifiStatus(data) {
         document.getElementById("wifi-max-retries").value = data.max_retries;
     }
     if (data && Number.isInteger(data.retry_delay_ms)) {
-        document.getElementById("wifi-retry-delay").value = data.retry_delay_ms;
+        document.getElementById("wifi-retry-delay").value = data.retry_delay_ms / 1000;
     }
 
     const topStatus = document.getElementById("network-top-status");
@@ -223,12 +223,13 @@ async function connectWifi() {
     const password = document.getElementById("wifi-pass").value;
     const authMode = document.getElementById("wifi-auth").value;
     const maxRetries = Number(document.getElementById("wifi-max-retries").value);
-    const retryDelayMs = Number(document.getElementById("wifi-retry-delay").value);
+    const retryDelaySeconds = Number(document.getElementById("wifi-retry-delay").value);
+    const retryDelayMs = Math.round(retryDelaySeconds * 1000);
 
     if (!Number.isInteger(maxRetries) || maxRetries < 5 || maxRetries > 10 ||
-        !Number.isInteger(retryDelayMs) || retryDelayMs < 1000 ||
-        retryDelayMs > 5000 || retryDelayMs % 500 !== 0) {
-        alert("Кількість спроб: 5–10. Інтервал: 1000–5000 мс із кроком 500 мс.");
+        !Number.isFinite(retryDelaySeconds) || retryDelaySeconds < 1 ||
+        retryDelaySeconds > 5 || retryDelaySeconds * 2 !== Math.round(retryDelaySeconds * 2)) {
+        alert("Кількість спроб: 5–10. Інтервал: 1–5 секунд із кроком 0,5 секунди.");
         return;
     }
 
