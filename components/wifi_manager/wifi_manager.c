@@ -1322,7 +1322,7 @@ static void restart_after_candidate_success_task(void *argument)
 
 static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
 {
-    char body[256];
+    char body[512];
     char ssid[WIFI_MANAGER_MAX_SSID_LEN + 1] = {0};
     char password[WIFI_MANAGER_MAX_PASS_LEN + 1] = {0};
     char auth_mode[24] = {0};
