@@ -12,7 +12,12 @@
     const pollInput = document.querySelector(".console-poll-option input");
     const stateItems = document.querySelectorAll(".console-state-item strong");
     const coordinateGroups = document.querySelectorAll(".console-coordinate-group");
+    const jogStepInput = document.querySelector("#jog-step");
+    const jogFeedInput = document.querySelector("#jog-feed");
     let penDown = null;
+    let jogTimer = null;
+    let jogGeneration = 0;
+    let jogRequestActive = false;
 
     let session = null;
     let heartbeatTimer = null;
@@ -75,6 +80,7 @@
     }
 
     function loseSession(reason) {
+        stopJog(true);
         stopTimers();
         session = null;
         busy = false;
@@ -134,15 +140,14 @@
     }
 
     async function realtime(command) {
-        if (session === null || busy) return;
-        busy = true;
+        if (session === null) return;
         logLine("> " + (command === "\x18" ? "Ctrl-X" : command), "console-command");
         try {
             const result = await post("/realtime", { session, command });
             if (result.status !== "sent") throw new Error(result.status);
         } catch (error) {
             logLine("Помилка: " + error.message, "console-error");
-        } finally { busy = false; }
+        }
     }
 
     async function pollStatus() {
@@ -174,6 +179,72 @@
                 stateItems[3].textContent = feed + " мм/хв";
             }
         }
+    }
+
+    function jogParameters() {
+        const step = Number(jogStepInput?.value);
+        const feed = Number(jogFeedInput?.value);
+        if (!Number.isFinite(step) || step < 0.01 || step > 100 ||
+            !Number.isFinite(feed) || feed < 1 || feed > 10000) {
+            throw new Error("Крок: 0,01–100 мм; швидкість: 1–10000 мм/хв");
+        }
+        return { step, feed };
+    }
+
+    function stopJog(sendCancel) {
+        const wasActive = jogTimer !== null || jogRequestActive;
+        jogGeneration++;
+        if (jogTimer !== null) clearTimeout(jogTimer);
+        jogTimer = null;
+        jogRequestActive = false;
+        if (sendCancel && wasActive && session !== null) {
+            post("/realtime", { session, command: "jog_cancel" })
+                .catch(error => logLine("Jog stop: " + error.message, "console-error"));
+        }
+    }
+
+    async function jogCycle(direction, generation) {
+        if (session === null || generation !== jogGeneration) return;
+        let params;
+        try { params = jogParameters(); }
+        catch (error) {
+            logLine("Jog: " + error.message, "console-error");
+            stopJog(false);
+            return;
+        }
+        jogRequestActive = true;
+        const axis = direction[0];
+        const sign = direction[1];
+        const command = "$J=G91 G21 " + axis + sign + params.step + " F" + params.feed;
+        try {
+            const result = await post("/send", { session, command });
+            (result.lines || []).forEach(line => logLine(line, line.startsWith("error:") || line.startsWith("ALARM:") ? "console-error" : "console-response"));
+            if (result.status !== "ok") throw new Error(result.status);
+        } catch (error) {
+            if (generation === jogGeneration) {
+                logLine("Jog: " + error.message, "console-error");
+                stopJog(true);
+            }
+            return;
+        } finally {
+            jogRequestActive = false;
+        }
+        if (session !== null && generation === jogGeneration) {
+            jogTimer = setTimeout(() => {
+                jogTimer = null;
+                jogCycle(direction, generation);
+            }, 120);
+        }
+    }
+
+    function startJog(direction) {
+        if (session === null || busy || jogTimer !== null || jogRequestActive) return;
+        try { jogParameters(); }
+        catch (error) { logLine("Jog: " + error.message, "console-error"); return; }
+        jogGeneration++;
+        const generation = jogGeneration;
+        logLine("> Jog " + direction[0] + direction[1], "console-command");
+        jogCycle(direction, generation);
     }
 
     function togglePolling() {
@@ -218,10 +289,39 @@
     });
 
     pollInput?.addEventListener("change", togglePolling);
+
+    const jogDirections = [
+        [".jog-left", "X", "-"],
+        [".jog-right", "X", "+"],
+        [".jog-up", "Y", "+"],
+        [".jog-down", "Y", "-"]
+    ];
+    jogDirections.forEach(([selector, axis, sign]) => {
+        const button = document.querySelector(selector);
+        if (!button) return;
+        button.addEventListener("contextmenu", event => event.preventDefault());
+        button.addEventListener("pointerdown", event => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            if (session === null || busy) return;
+            button.setPointerCapture?.(event.pointerId);
+            startJog([axis, sign]);
+        });
+        const release = () => stopJog(true);
+        button.addEventListener("pointerup", release);
+        button.addEventListener("pointercancel", release);
+        button.addEventListener("lostpointercapture", release);
+    });
+    window.addEventListener("blur", () => stopJog(true));
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stopJog(true);
+    });
+
     setConnection("idle", "Відключено");
 
     window.addEventListener("pagehide", () => {
         if (session === null) return;
+        stopJog(true);
         const payload = JSON.stringify({ session });
         fetch(API + "/disconnect", {
             method: "POST",
