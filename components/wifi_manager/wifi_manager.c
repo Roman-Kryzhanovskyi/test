@@ -921,6 +921,14 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
         return err;
     }
 
+    /* Our transactional NVS keys are the single source of truth. */
+    err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Не вдалося вимкнути дублююче збереження Wi-Fi драйвера: %s",
+                 esp_err_to_name(err));
+        return err;
+    }
+
     /* Створення мережевих інтерфейсів */
     s_sta_netif = esp_netif_create_default_wifi_sta();
 
