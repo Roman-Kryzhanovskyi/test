@@ -373,12 +373,21 @@ static esp_err_t promote_pending_credentials(void)
     if (err == ESP_OK)
         err = nvs_set_u32(handle, WIFI_DELAY_KEY, stored_delay);
     if (err == ESP_OK) {
-        (void)nvs_erase_key(handle, WIFI_PENDING_SSID_KEY);
-        (void)nvs_erase_key(handle, WIFI_PENDING_PASS_KEY);
-        (void)nvs_erase_key(handle, WIFI_PENDING_AUTH_KEY);
-        (void)nvs_erase_key(handle, WIFI_PENDING_RETRIES_KEY);
-        (void)nvs_erase_key(handle, WIFI_PENDING_DELAY_KEY);
-        err = nvs_commit(handle);
+        const char *pending_keys[] = {
+            WIFI_PENDING_SSID_KEY,
+            WIFI_PENDING_PASS_KEY,
+            WIFI_PENDING_AUTH_KEY,
+            WIFI_PENDING_RETRIES_KEY,
+            WIFI_PENDING_DELAY_KEY
+        };
+        for (size_t i = 0; i < sizeof(pending_keys) / sizeof(pending_keys[0]); ++i) {
+            esp_err_t erase_err = nvs_erase_key(handle, pending_keys[i]);
+            if (erase_err != ESP_OK && erase_err != ESP_ERR_NVS_NOT_FOUND) {
+                err = erase_err;
+                break;
+            }
+        }
+        if (err == ESP_OK) err = nvs_commit(handle);
     }
     nvs_close(handle);
     return err;
