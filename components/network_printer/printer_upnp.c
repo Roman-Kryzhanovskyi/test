@@ -62,6 +62,21 @@ static void ipv4_to_string(uint32_t network_order_ip,
              (unsigned)(ip & 0xFFU));
 }
 
+static esp_err_t get_active_ip_info(esp_netif_ip_info_t *info)
+{
+    if (!info) return ESP_ERR_INVALID_ARG;
+
+    if (wifi_manager_is_connected()) {
+        return wifi_manager_get_sta_ip_info(info);
+    }
+
+    if (wifi_manager_is_ap_active()) {
+        return wifi_manager_get_ap_ip_info(info);
+    }
+
+    return ESP_ERR_INVALID_STATE;
+}
+
 static void get_active_ip(char *ip, size_t ip_size)
 {
     esp_netif_ip_info_t info;
@@ -69,11 +84,7 @@ static void get_active_ip(char *ip, size_t ip_size)
     memset(&info, 0, sizeof(info));
     snprintf(ip, ip_size, "0.0.0.0");
 
-    esp_err_t err = wifi_manager_get_active_ip_info(&info);
-    if (err != ESP_OK || info.ip.addr == 0) {
-        memset(&info, 0, sizeof(info));
-        err = wifi_manager_get_ap_ip_info(&info);
-    }
+    esp_err_t err = get_active_ip_info(&info);
 
     if (err == ESP_OK && info.ip.addr != 0) {
         snprintf(ip, ip_size, IPSTR, IP2STR(&info.ip));
@@ -417,11 +428,7 @@ static void upnp_ssdp_task(void *argument)
     esp_netif_ip_info_t ip_info;
     memset(&ip_info, 0, sizeof(ip_info));
 
-    esp_err_t ip_err = wifi_manager_get_active_ip_info(&ip_info);
-    if (ip_err != ESP_OK || ip_info.ip.addr == 0) {
-        memset(&ip_info, 0, sizeof(ip_info));
-        ip_err = wifi_manager_get_ap_ip_info(&ip_info);
-    }
+    esp_err_t ip_err = get_active_ip_info(&ip_info);
 
     if (ip_err == ESP_OK && ip_info.ip.addr != 0) {
         membership.imr_interface.s_addr = ip_info.ip.addr;
