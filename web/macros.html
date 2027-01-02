@@ -20,16 +20,36 @@
     </nav>
   </aside>
   <main class="main">
-    <header class="topbar">
-      <div class="topbar-title">Макроси</div>
-    </header>
-    <section class="content">
-      <h2>Макроси команд</h2>
-      <div class="grid">
-        <div class="card workspace"><div class="card-title">Список макросів</div></div>
+    <header class="topbar"><div class="topbar-title">Макроси</div></header>
+    <section class="content macros-content">
+      <div class="card">
+        <div class="card-title">Макроси команд верхнього G-code</div>
+        <p class="muted">Макрос прив’язується до G-, M- або T-команди. Його тіло — послідовність команд, по одній на рядок. Збережені макроси залишаються в пам’яті ESP32 після перезапуску.</p>
+        <div id="macro-list" class="macro-list"><p class="muted">Завантаження…</p></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Редактор макросу</div>
+        <form id="macro-form" class="macro-form">
+          <label>Команда (наприклад M6, T1 або G28.1)
+            <input id="macro-code" type="text" maxlength="11" required placeholder="M6">
+          </label>
+          <label>Тіло макросу
+            <textarea id="macro-body" rows="7" maxlength="383" required placeholder="G21&#10;G90&#10;G0 X0 Y0"></textarea>
+          </label>
+          <div class="macro-actions">
+            <button type="submit">Зберегти макрос</button>
+            <button type="button" class="secondary" id="macro-clear">Очистити</button>
+          </div>
+          <div id="macro-status" class="muted" role="status"></div>
+        </form>
+      </div>
+      <div class="card">
+        <div class="card-title">Примітки</div>
+        <p class="muted">Зараз редактор зберігає визначення макросів. Виконання макросів у потоці команд буде підключене до ACK-керованого виконавця: наступний рядок не надсилатиметься, доки GRBL не підтвердить попередній. Невідомі команди не перехоплюються.</p>
       </div>
     </section>
   </main>
 </div>
+<script src="/js/macros.js"></script>
 </body>
 </html>
