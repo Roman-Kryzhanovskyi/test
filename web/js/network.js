@@ -228,6 +228,7 @@ async function connectWifi() {
     const statusText = document.getElementById("status-text");
     const details = document.getElementById("status-details");
     button.disabled = true;
+    document.getElementById("btn-scan").disabled = true;
     statusText.textContent = "Зберігаю параметри мережі...";
     details.textContent = "Після збереження ESP32 перезавантажиться та перевірить підключення.";
 
@@ -257,6 +258,7 @@ async function connectWifi() {
         statusText.textContent = "Не вдалося зберегти параметри мережі";
         details.textContent = error.message || "Перевірте з'єднання та повторіть спробу.";
         button.disabled = false;
+        document.getElementById("btn-scan").disabled = false;
     }
 }
 
@@ -301,6 +303,7 @@ function startDeviceReconnectMonitor() {
                     details.textContent = "Точка доступу Plotter_Setup залишається активною. Можна просканувати мережі та спробувати інші параметри.";
                     isRestarting = false;
                     button.disabled = false;
+                    document.getElementById("btn-scan").disabled = false;
                     return;
                 } else if (state.checking) {
                     statusText.textContent = "Перевіряю підключення до нової мережі...";
