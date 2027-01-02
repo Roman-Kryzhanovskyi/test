@@ -263,16 +263,15 @@ static esp_err_t realtime_handler(httpd_req_t *req)
         cJSON_Delete(root);
         return send_error(req, "400 Bad Request", "invalid_parameters");
     }
-    const char *command = cmd->valuestring;
+    uint8_t byte;
+    if (!strcmp(cmd->valuestring, "jog_cancel")) byte = 0x85;
+    else if (strlen(cmd->valuestring) == 1 && cmd->valuestring[0] == '?') byte = '?';
+    else if (strlen(cmd->valuestring) == 1 && cmd->valuestring[0] == '!') byte = '!';
+    else if (strlen(cmd->valuestring) == 1 && cmd->valuestring[0] == '~') byte = '~';
+    else if (strlen(cmd->valuestring) == 1 && cmd->valuestring[0] == '\x18') byte = 0x18;
+    else { cJSON_Delete(root); return send_error(req, "400 Bad Request", "unsupported_realtime_command"); }
     uint32_t requested = (uint32_t)sid->valuedouble;
     cJSON_Delete(root);
-    uint8_t byte;
-    if (!strcmp(command, "jog_cancel")) byte = 0x85;
-    else if (strlen(command) == 1 && command[0] == '?') byte = '?';
-    else if (strlen(command) == 1 && command[0] == '!') byte = '!';
-    else if (strlen(command) == 1 && command[0] == '~') byte = '~';
-    else if (strlen(command) == 1 && command[0] == '\x18') byte = 0x18;
-    else return send_error(req, "400 Bad Request", "unsupported_realtime_command");
 
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) return ESP_FAIL;
     if (!s_connected || requested != s_session) {
