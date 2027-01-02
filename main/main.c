@@ -261,6 +261,8 @@ static esp_err_t start_webserver(void)
 /* NETWORK SERVICES                                                          */
 /* ========================================================================== */
 
+void print_memory_stats(void);
+
 static void stop_network_services(void);
 
 static esp_err_t start_network_services(void)
