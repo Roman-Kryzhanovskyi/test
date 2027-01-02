@@ -3,7 +3,6 @@ let connectedSsid = "";
 let selectedSsid = "";
 let scannedNetworks = [];
 let isRestarting = false;
-let apOnlyMode = false;
 
 function getCurrentSsid() {
     const select = document.getElementById("wifi-ssid-select");
@@ -30,17 +29,16 @@ function updateActionButtonLabel() {
 
 function renderWifiStatus(data) {
     const apOnly = !!(data && data.ap_enabled && !data.connected);
-    apOnlyMode = apOnly;
     const scanButton = document.getElementById("btn-scan");
     const scanHint = document.getElementById("scan-hint");
     const ssidSelect = document.getElementById("wifi-ssid-select");
     const manualField = document.getElementById("manual-ssid-field");
 
-    if (scanButton) scanButton.disabled = apOnly;
-    if (scanHint && apOnly) {
-        scanHint.textContent = "У режимі точки доступу сканування вимкнене — введіть SSID вручну.";
-    } else if (scanHint && !apOnly && scanHint.textContent.includes("режимі точки доступу")) {
-        scanHint.textContent = "Натисніть для пошуку доступних мереж";
+    if (scanButton) scanButton.disabled = false;
+    if (scanHint) {
+        scanHint.textContent = apOnly
+            ? "Точка доступу залишається активною під час сканування та перевірки нової мережі."
+            : "Натисніть для пошуку доступних мереж";
     }
     if (ssidSelect && ![...ssidSelect.options].some(option => option.value === "__manual__")) {
         const option = document.createElement("option");
@@ -49,15 +47,18 @@ function renderWifiStatus(data) {
         ssidSelect.appendChild(option);
     }
 
-    if (apOnly) {
-        ssidSelect.value = "__manual__";
-        ssidSelect.disabled = true;
-        manualField.classList.remove("wifi-hidden");
-    } else if (ssidSelect) {
+    if (ssidSelect) {
         ssidSelect.disabled = false;
         if (ssidSelect.value !== "__manual__") {
             manualField.classList.add("wifi-hidden");
         }
+    }
+
+    if (data && Number.isInteger(data.max_retries)) {
+        document.getElementById("wifi-max-retries").value = data.max_retries;
+    }
+    if (data && Number.isInteger(data.retry_delay_ms)) {
+        document.getElementById("wifi-retry-delay").value = data.retry_delay_ms;
     }
 
     const topStatus = document.getElementById("network-top-status");
@@ -89,7 +90,7 @@ function renderWifiStatus(data) {
         textElement.textContent = "Не підключено до мережі";
         detailsElement.textContent =
             data && data.ap_enabled
-                ? "Точка доступу активна: " + (data.ap_ssid || "Plotter_Setup") + ". Введіть SSID потрібної мережі вручну."
+                ? "Точка доступу активна: " + (data.ap_ssid || "Plotter_Setup") + ". Проскануйте доступні мережі або введіть SSID вручну."
                 : "Точка доступу вимкнена";
     }
 
@@ -180,7 +181,7 @@ async function scanNetworks() {
     } catch (error) {
         hint.textContent = "Помилка під час сканування";
     } finally {
-        button.disabled = apOnlyMode;
+        button.disabled = false;
         updateActionButtonLabel();
     }
 }
@@ -208,6 +209,15 @@ async function connectWifi() {
     const ssid = getCurrentSsid();
     const password = document.getElementById("wifi-pass").value;
     const authMode = document.getElementById("wifi-auth").value;
+    const maxRetries = Number(document.getElementById("wifi-max-retries").value);
+    const retryDelayMs = Number(document.getElementById("wifi-retry-delay").value);
+
+    if (!Number.isInteger(maxRetries) || maxRetries < 5 || maxRetries > 10 ||
+        !Number.isInteger(retryDelayMs) || retryDelayMs < 1000 ||
+        retryDelayMs > 5000 || retryDelayMs % 500 !== 0) {
+        alert("Кількість спроб: 5–10. Інтервал: 1000–5000 мс із кроком 500 мс.");
+        return;
+    }
 
     if (!ssid) {
         alert("Оберіть або введіть назву Wi-Fi мережі");
@@ -225,7 +235,13 @@ async function connectWifi() {
         const response = await fetch("/api/wifi/connect", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ssid, password, auth_mode: authMode })
+            body: JSON.stringify({
+                ssid,
+                password,
+                auth_mode: authMode,
+                max_retries: maxRetries,
+                retry_delay_ms: retryDelayMs
+            })
         });
         const result = await response.json();
         if (!response.ok || !result.ok) {
@@ -233,9 +249,8 @@ async function connectWifi() {
         }
 
         isRestarting = true;
-        statusText.textContent = "Параметри збережено. Пристрій перезапускається...";
-        details.textContent = "Після запуску ESP32 перевірить мережу «" + (result.ssid || ssid) +
-            "». Підключіть цей пристрій до тієї самої Wi-Fi мережі, якщо він ще не підключений.";
+        statusText.textContent = "Перевіряю підключення до нової мережі...";
+        details.textContent = "ESP32 тимчасово працюватиме в AP+STA. Якщо підключення успішне, параметри буде збережено та пристрій перезапуститься в STA. Якщо ні — точка доступу залишиться доступною.";
         document.getElementById("wifi-status").classList.remove("connected");
         startDeviceReconnectMonitor();
     } catch (error) {
@@ -284,7 +299,7 @@ function startDeviceReconnectMonitor() {
             setTimeout(retry, 2500);
         } else {
             statusText.textContent = "Очікування завершено";
-            details.textContent = "Якщо ESP32 підключився до нової мережі, підключіть комп’ютер або телефон до неї та відкрийте http://plotter.local або IP пристрою зі списку DHCP роутера. Якщо підключення не вдалося, підключіться до точки доступу Plotter_Setup і відкрийте 192.168.4.1.";
+            details.textContent = "Якщо ESP32 підключився до нової мережі, підключіть комп’ютер або телефон до неї та відкрийте http://plotter.local або IP пристрою зі списку DHCP роутера. Якщо перевірка не вдалася, точка доступу Plotter_Setup має залишитися доступною за адресою 192.168.4.1.";
             /* Keep controls locked until the user reconnects and reloads the page. */
         }
     }
