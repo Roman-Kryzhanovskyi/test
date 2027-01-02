@@ -23,8 +23,8 @@
 /* Налаштування Wi-Fi за замовчуванням. */
 #define WIFI_MANAGER_AP_SSID "Plotter_Setup"
 #define WIFI_MANAGER_AP_PASSWORD "12345678"
-#define WIFI_MANAGER_MAX_STA_RETRIES 5
-#define WIFI_MANAGER_RETRY_DELAY_MS 1000
+#define WIFI_MANAGER_MAX_STA_RETRIES 10
+#define WIFI_MANAGER_RETRY_DELAY_MS 3000
 #define WIFI_MANAGER_AP_MAX_CONNECTIONS 4
 
 /* Параметри сховища Wi-Fi. Використовуються всередині wifi_manager.c. */
