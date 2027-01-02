@@ -75,6 +75,7 @@ bool wifi_manager_is_connected(void);
 bool wifi_manager_is_ap_active(void);
 esp_err_t wifi_manager_get_status(wifi_manager_status_t *status);
 esp_err_t wifi_manager_get_sta_ip_info(esp_netif_ip_info_t *ip_info);
+esp_err_t wifi_manager_get_ap_ip_info(esp_netif_ip_info_t *ip_info);
 
 #ifdef __cplusplus
 }
