@@ -2,6 +2,7 @@ let isConnected = false;
 let connectedSsid = "";
 let selectedSsid = "";
 let scannedNetworks = [];
+let isRestarting = false;
 
 function getCurrentSsid() {
     const select = document.getElementById("wifi-ssid-select");
@@ -188,8 +189,10 @@ async function handleActionButton() {
             await connectWifi();
         }
     } finally {
-        button.disabled = false;
-        updateActionButtonLabel();
+        if (!isRestarting) {
+            button.disabled = false;
+            updateActionButtonLabel();
+        }
     }
 }
 
@@ -221,6 +224,7 @@ async function connectWifi() {
             throw new Error(result.error || "Не вдалося зберегти параметри");
         }
 
+        isRestarting = true;
         statusText.textContent = "Параметри збережено. Пристрій перезапускається...";
         details.textContent = "Після запуску ESP32 перевірить мережу «" + (result.ssid || ssid) +
             "». Підключіть цей пристрій до тієї самої Wi-Fi мережі, якщо він ще не підключений.";
@@ -237,7 +241,11 @@ function startDeviceReconnectMonitor() {
     const button = document.getElementById("btn-action");
     const statusText = document.getElementById("status-text");
     const details = document.getElementById("status-details");
-    const candidates = ["http://plotter.local/", window.location.origin + "/"];
+    const candidates = [
+        "http://plotter.local/",
+        window.location.origin + "/",
+        "http://192.168.4.1/"
+    ];
     const uniqueCandidates = [...new Set(candidates)];
     const startedAt = Date.now();
 
@@ -270,6 +278,7 @@ function startDeviceReconnectMonitor() {
         } else {
             statusText.textContent = "Очікування завершено";
             details.textContent = "Якщо ESP32 підключився до нової мережі, підключіть комп’ютер або телефон до неї та відкрийте http://plotter.local. Якщо мережа не підійшла, підключіться до точки доступу Plotter_Setup і відкрийте 192.168.4.1.";
+            isRestarting = false;
             button.disabled = false;
         }
     }
@@ -278,15 +287,25 @@ function startDeviceReconnectMonitor() {
 }
 
 async function disconnectWifi() {
+    const statusText = document.getElementById("status-text");
+    const details = document.getElementById("status-details");
     try {
-        await fetch("/api/wifi/disconnect", {
+        const response = await fetch("/api/wifi/disconnect", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({})
         });
-        await refreshWifiStatus();
+        const result = await response.json();
+        if (!response.ok || !result.ok) {
+            throw new Error(result.error || "Не вдалося перейти в режим точки доступу");
+        }
+        isRestarting = true;
+        statusText.textContent = "Пристрій перезапускається в режимі точки доступу...";
+        details.textContent = "Після перезапуску підключіться до Wi-Fi Plotter_Setup. Сторінка спробує відкритися автоматично, якщо пристрій знову стане доступним.";
+        startDeviceReconnectMonitor();
     } catch (error) {
-        console.log("Помилка відключення Wi-Fi");
+        statusText.textContent = "Не вдалося перейти в режим точки доступу";
+        details.textContent = error.message || "Перевірте з'єднання та повторіть спробу.";
     }
 }
 
