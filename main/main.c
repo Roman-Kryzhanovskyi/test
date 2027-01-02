@@ -9,21 +9,14 @@
 #define LITTLEFS_FORMAT_IF_MOUNT_FAILED       1
 #define LITTLEFS_GROW_ON_MOUNT                0
 
-// --- HTTP SERVER ---
-
 /* ========================================================================== */
 /* INCLUDES                                                                   */
 /* ========================================================================== */
 
 #include <stdbool.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
 
 #include "esp_event.h"
 #include "web_server.h"
-#include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_littlefs.h"
 
@@ -42,7 +35,6 @@
 #include "wifi_manager.h"
 #include "grbl.h"
 
-#include "uart1.h"
 
 static const char *TAG = "HPGL_PLOTTER";
 
@@ -55,15 +47,7 @@ typedef enum {
     NETWORK_LIFECYCLE_RECONCILE
 } network_lifecycle_action_t;
 
-/*void uart_test_task(void *arg)
-{
-    static const uint8_t command[] = "$I\r\n";
 
-    while (1) {
-        uart1_write(command, sizeof(command) - 1);
-        vTaskDelay(pdMS_TO_TICKS(200));
-    }
-}*/
 
 static const wifi_manager_config_t s_wifi_config = {
     .ap_ssid = WIFI_MANAGER_AP_SSID,
