@@ -13,7 +13,7 @@
 // #include "esp_http_server.h"
 #include "printer_config.h"
 
-esp_err_t mdns_start(void);
+esp_err_t mdns_start(bool hpgl_enabled, bool grbl_enabled);
 void mdns_stop(void);
 
 #endif  // end __PRINTER_MDNS_H__
