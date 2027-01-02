@@ -3,6 +3,7 @@ let connectedSsid = "";
 let selectedSsid = "";
 let scannedNetworks = [];
 let isRestarting = false;
+let apOnlyMode = false;
 
 function getCurrentSsid() {
     const select = document.getElementById("wifi-ssid-select");
@@ -29,6 +30,7 @@ function updateActionButtonLabel() {
 
 function renderWifiStatus(data) {
     const apOnly = !!(data && data.ap_enabled && !data.connected);
+    apOnlyMode = apOnly;
     const scanButton = document.getElementById("btn-scan");
     const scanHint = document.getElementById("scan-hint");
     const ssidSelect = document.getElementById("wifi-ssid-select");
@@ -174,7 +176,7 @@ async function scanNetworks() {
     } catch (error) {
         hint.textContent = "Помилка під час сканування";
     } finally {
-        button.disabled = false;
+        button.disabled = apOnlyMode;
         updateActionButtonLabel();
     }
 }
