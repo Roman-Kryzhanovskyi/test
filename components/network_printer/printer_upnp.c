@@ -24,9 +24,18 @@ static char s_rx_buffer[RX_BUFFER_SIZE];
 static volatile bool s_started = false;
 static volatile bool s_stop_requested = false;
 static TaskHandle_t s_task_handle = NULL;
+static volatile int s_ssdp_socket = -1;
+static SemaphoreHandle_t s_start_sem;
+static esp_err_t s_start_result = ESP_FAIL;
 static int s_job_id = 0;
 static bool s_job_active = false;
 static uint32_t s_job_bytes = 0;
+
+static void signal_start_result(esp_err_t result)
+{
+    s_start_result = result;
+    if (s_start_sem) xSemaphoreGive(s_start_sem);
+}
 
 /* Усі SSDP-представлення нашого пристрою */
 static const char *const ssdp_targets[] = {
@@ -357,6 +366,7 @@ static void upnp_ssdp_task(void *argument)
         ESP_LOGE(TAG, "Не вдалося створити SSDP socket: errno=%d",
                  errno);
         s_started = false;
+        signal_start_result(ESP_FAIL);
         vTaskDelete(NULL);
         return;
     }
@@ -380,6 +390,7 @@ static void upnp_ssdp_task(void *argument)
 
         close(sock);
         s_started = false;
+        signal_start_result(ESP_FAIL);
         vTaskDelete(NULL);
         return;
     }
@@ -392,6 +403,7 @@ static void upnp_ssdp_task(void *argument)
 
         close(sock);
         s_started = false;
+        signal_start_result(ESP_FAIL);
         vTaskDelete(NULL);
         return;
     }
@@ -423,6 +435,7 @@ static void upnp_ssdp_task(void *argument)
 
         close(sock);
         s_started = false;
+        signal_start_result(ESP_FAIL);
         vTaskDelete(NULL);
         return;
     }
@@ -439,6 +452,9 @@ static void upnp_ssdp_task(void *argument)
 
     (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
                      &timeout, sizeof(timeout));
+
+    s_ssdp_socket = sock;
+    signal_start_result(ESP_OK);
 
     ESP_LOGI(TAG,
              "UPnP/SSDP слухає %s:%u; опис: http://<STA-IP>:%u%s",
@@ -484,6 +500,7 @@ static void upnp_ssdp_task(void *argument)
 
     announce_all(sock, "ssdp:byebye");
     close(sock);
+    s_ssdp_socket = -1;
     s_started = false;
     s_task_handle = NULL;
     vTaskDelete(NULL);
@@ -673,14 +690,17 @@ esp_err_t upnp_register_http_handlers(httpd_handle_t http_server)
 
 esp_err_t upnp_start(httpd_handle_t http_server)
 {
-    if (s_started) {
-        return ESP_OK;
-    }
+    if (s_started) return ESP_OK;
 
     /* Register HTTP endpoints before SSDP can advertise this device. */
     esp_err_t err = upnp_register_http_handlers(http_server);
     if (err != ESP_OK) return err;
 
+    if (!s_start_sem) s_start_sem = xSemaphoreCreateBinary();
+    if (!s_start_sem) return ESP_ERR_NO_MEM;
+    (void)xSemaphoreTake(s_start_sem, 0);
+
+    s_start_result = ESP_FAIL;
     s_stop_requested = false;
     s_started = true;
 
@@ -699,15 +719,24 @@ esp_err_t upnp_start(httpd_handle_t http_server)
         return ESP_ERR_NO_MEM;
     }
 
-    return ESP_OK;
+    if (xSemaphoreTake(s_start_sem, pdMS_TO_TICKS(3000)) != pdTRUE) {
+        s_stop_requested = true;
+        if (s_ssdp_socket >= 0) shutdown(s_ssdp_socket, SHUT_RDWR);
+        return ESP_ERR_TIMEOUT;
+    }
+    return s_start_result;
 }
 
 esp_err_t upnp_stop(void)
 {
     if (!s_started) return ESP_OK;
     s_stop_requested = true;
-    /* recvfrom має тайм-аут 10 секунд; task сам надішле byebye і закриє socket. */
-    return ESP_OK;
+    if (s_ssdp_socket >= 0) shutdown(s_ssdp_socket, SHUT_RDWR);
+
+    for (int i = 0; i < 30 && s_started; ++i)
+        vTaskDelay(pdMS_TO_TICKS(100));
+
+    return s_started ? ESP_ERR_TIMEOUT : ESP_OK;
 }
 
 #else /* UPNP_ENABLE = 0 */
