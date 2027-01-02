@@ -227,7 +227,6 @@ static esp_err_t start_webserver(void)
         { .uri = "/pens.html", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/grbl.html", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/macros.html", .method = HTTP_GET, .handler = static_file_get_handler },
-        { .uri = "/files.html", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/console.html", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/css/style.css", .method = HTTP_GET, .handler = static_file_get_handler },
         { .uri = "/js/app.js", .method = HTTP_GET, .handler = static_file_get_handler },
