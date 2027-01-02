@@ -30,6 +30,7 @@ static const char *TAG = "TCP_9101";
 static volatile bool s_started;
 static volatile bool s_stop_requested;
 static volatile int s_listener_socket = -1;
+static volatile int s_client_socket = -1;
 static SemaphoreHandle_t s_start_sem;
 static SemaphoreHandle_t s_stop_sem;
 static esp_err_t s_start_result = ESP_FAIL;
@@ -335,7 +336,9 @@ static void tcp_9101_server_task(void *argument)
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
+        s_client_socket = sock;
         serve_client(sock);
+        s_client_socket = -1;
     }
 
     shutdown(listener, SHUT_RDWR);
@@ -381,7 +384,8 @@ void tcp_9101_stop(void)
     if (!s_started) return;
     s_stop_requested = true;
     if (s_listener_socket >= 0) shutdown(s_listener_socket, SHUT_RDWR);
-    for (int i = 0; i < 50 && s_started; ++i)
+    if (s_client_socket >= 0) shutdown(s_client_socket, SHUT_RDWR);
+    for (int i = 0; i < 50 && s_started; ++i
         vTaskDelay(pdMS_TO_TICKS(100));
 }
 
