@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "main.c"
+        "web_server.c"
         "grbl_web.c"
         "console_web.c"
         "macros_web.c"
