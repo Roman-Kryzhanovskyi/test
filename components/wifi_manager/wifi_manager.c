@@ -1188,170 +1188,75 @@ fail:
 /* HTTP API: підключення до мережі                                             */
 /* -------------------------------------------------------------------------- */
 
+static void restart_after_wifi_config_task(void *argument)
+{
+    (void)argument;
+    vTaskDelay(pdMS_TO_TICKS(1800));
+    esp_restart();
+    vTaskDelete(NULL);
+}
+
 static esp_err_t api_wifi_connect_handler(httpd_req_t *req)
 {
     char body[256];
-
     char ssid[WIFI_MANAGER_MAX_SSID_LEN + 1] = {0};
     char password[WIFI_MANAGER_MAX_PASS_LEN + 1] = {0};
     char auth_mode[24] = {0};
-
     char escaped_ssid[96];
-    char response[384];
-
-    wifi_config_t sta_config;
-
-    bool keep_ap;
-    esp_err_t err;
+    char response[192];
 
     if (!read_request_body(req, body, sizeof(body))) {
-        httpd_resp_set_type(req, "application/json");
         httpd_resp_set_status(req, "400 Bad Request");
-        httpd_resp_sendstr(req,
-                           "{\"ok\":false,\"error\":\"invalid_body\"}");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"invalid_body\"}");
         return ESP_OK;
     }
 
-    if (!json_get_string(body, "ssid", ssid, sizeof(ssid)) ||
-        ssid[0] == '\0') {
-
-        httpd_resp_set_type(req, "application/json");
+    if (!json_get_string(body, "ssid", ssid, sizeof(ssid)) || ssid[0] == '\0') {
         httpd_resp_set_status(req, "400 Bad Request");
-        httpd_resp_sendstr(req,
-                           "{\"ok\":false,\"error\":\"missing_ssid\"}");
-
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"missing_ssid\"}");
         return ESP_OK;
     }
 
-    json_get_string(body, "password", password, sizeof(password));
-    json_get_string(body, "auth_mode", auth_mode, sizeof(auth_mode));
+    (void)json_get_string(body, "password", password, sizeof(password));
+    (void)json_get_string(body, "auth_mode", auth_mode, sizeof(auth_mode));
+    (void)parse_auth_mode(auth_mode, password);
 
-    keep_ap = json_get_bool(body, "keep_ap", true);
-
-    s_keep_ap_after_connect = keep_ap;
-
-    s_manual_disconnect = true;
-    s_reconfiguring = true;
-
-    s_sta_connected = false;
-    s_retry_count = 0;
-
-    strcpy(s_sta_ip, "0.0.0.0");
-
-    strncpy(s_connected_ssid,
-            ssid,
-            sizeof(s_connected_ssid) - 1);
-
-    s_connected_ssid[sizeof(s_connected_ssid) - 1] = '\0';
-
-    /*
-     * Під час ручного налаштування AP залишається активною.
-     */
-    esp_wifi_disconnect();
-
-    err = esp_wifi_set_mode(WIFI_MODE_APSTA);
-
+    /* Save as pending. It becomes the active configuration only after DHCP. */
+    esp_err_t err = save_pending_credentials(ssid, password);
     if (err != ESP_OK) {
-        goto connect_error;
-    }
-
-    memset(&sta_config, 0, sizeof(sta_config));
-
-    memcpy(sta_config.sta.ssid, ssid, strlen(ssid));
-
-    memcpy(sta_config.sta.password,
-           password,
-           strlen(password));
-
-    sta_config.sta.threshold.authmode =
-        parse_auth_mode(auth_mode, password);
-
-    err = esp_wifi_set_config(WIFI_IF_STA, &sta_config);
-
-    if (err != ESP_OK) {
-        goto connect_error;
-    }
-
-    s_sta_configured = true;
-
-    /*
-     * Ручне підключення також має максимум п'ять спроб.
-     * Поточний виклик esp_wifi_connect() буде першою.
-     */
-    s_retry_count = 1;
-
-    s_manual_disconnect = false;
-    s_reconfiguring = false;
-
-    ESP_LOGI(TAG,
-             "Ручне підключення до '%s' (спроба 1/%u)",
-             ssid,
-             (unsigned)s_max_retries);
-
-    err = esp_wifi_connect();
-
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG,
-                 "Початковий esp_wifi_connect: %s",
+        ESP_LOGE(TAG, "Не вдалося зберегти тимчасові Wi-Fi параметри: %s",
                  esp_err_to_name(err));
-
-        schedule_reconnect();
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"save_failed\"}");
+        return ESP_OK;
     }
 
-    /*
-     * Чекаємо до 10 секунд.
-     * Якщо підключення ще не завершилося,
-     * повторні спроби продовжаться у фоновому режимі.
-     */
-    for (int i = 0; i < 40 && !s_sta_connected; ++i) {
-        vTaskDelay(pdMS_TO_TICKS(250));
-    }
-
-    if (s_sta_connected) {
-        err = save_credentials(ssid, password);
-
-        if (err != ESP_OK) {
-            ESP_LOGW(TAG,
-                     "Підключення є, але параметри не збережено");
-        }
-    }
-
-    json_escape_copy(escaped_ssid,
-                     sizeof(escaped_ssid),
-                     s_connected_ssid);
-
-    snprintf(response,
-             sizeof(response),
-             "{\"ok\":%s,\"connected\":%s,\"ssid\":\"%s\","
-             "\"ip\":\"%s\",\"ap_enabled\":%s}",
-             s_sta_connected ? "true" : "false",
-             s_sta_connected ? "true" : "false",
-             escaped_ssid,
-             s_sta_ip,
-             wifi_is_ap_mode_active() ? "true" : "false");
+    s_pending_credentials = true;
+    json_escape_copy(escaped_ssid, sizeof(escaped_ssid), ssid);
+    snprintf(response, sizeof(response),
+             "{\"ok\":true,\"restarting\":true,\"ssid\":\"%s\"}",
+             escaped_ssid);
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    httpd_resp_sendstr(req, response);
+    esp_err_t send_err = httpd_resp_sendstr(req, response);
 
-    return ESP_OK;
+    if (xTaskCreate(restart_after_wifi_config_task,
+                    "wifi_cfg_restart", 2048, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Не вдалося створити задачу перезапуску; перезапускаю з HTTP handler");
+        vTaskDelay(pdMS_TO_TICKS(1200));
+        esp_restart();
+    }
 
-connect_error:
-    s_manual_disconnect = true;
-    s_reconfiguring = false;
-
-    ESP_LOGE(TAG,
-             "Не вдалося налаштувати підключення STA: %s",
-             esp_err_to_name(err));
-
-    httpd_resp_set_type(req, "application/json");
-    httpd_resp_set_status(req, "500 Internal Server Error");
-    httpd_resp_sendstr(req,
-                       "{\"ok\":false,\"error\":\"connect_failed\"}");
-
+    if (send_err != ESP_OK) {
+        ESP_LOGW(TAG, "HTTP response перед перезапуском не підтверджено: %s",
+                 esp_err_to_name(send_err));
+    }
     return ESP_OK;
 }
-
 
 /* -------------------------------------------------------------------------- */
 /* HTTP API: відключення від мережі                                            */
