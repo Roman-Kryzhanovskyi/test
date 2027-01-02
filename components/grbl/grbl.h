@@ -51,6 +51,8 @@ typedef struct {
     float default_value;
     float current_value;
     bool current_valid;
+    float bank_value[2];
+    bool bank_valid[2];
 } grbl_setting_t;
 
 /* ---------------------------------------------------------
@@ -215,6 +217,10 @@ esp_err_t grbl_get_setting_default_by_index(size_t index, uint16_t *id, float *v
  * @return ESP_OK if successful, ESP_FAIL otherwise.
  */
 esp_err_t grbl_set_setting(uint16_t id, float value);
+
+/* Two persistent archive columns: bank must be 1 or 2. */
+esp_err_t grbl_get_setting_bank(uint8_t bank, uint16_t id, float *value);
+esp_err_t grbl_set_setting_bank(uint8_t bank, uint16_t id, float value);
 
 /* ---------------------------------------------------------
  * Status
