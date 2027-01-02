@@ -125,6 +125,10 @@ static void watchdog_task(void *arg)
 
 static esp_err_t connect_handler(httpd_req_t *req)
 {
+    cJSON *request = read_json(req);
+    if (!request) return send_error(req, "400 Bad Request", "invalid_json");
+    cJSON_Delete(request);
+
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) return ESP_FAIL;
     if (s_connected) {
         xSemaphoreGive(s_mutex);
