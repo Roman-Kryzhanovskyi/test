@@ -279,8 +279,7 @@ function startDeviceReconnectMonitor() {
         } else {
             statusText.textContent = "Очікування завершено";
             details.textContent = "Якщо ESP32 підключився до нової мережі, підключіть комп’ютер або телефон до неї та відкрийте http://plotter.local. Якщо мережа не підійшла, підключіться до точки доступу Plotter_Setup і відкрийте 192.168.4.1.";
-            isRestarting = false;
-            button.disabled = false;
+            /* Keep controls locked until the user reconnects and reloads the page. */
         }
     }
 
