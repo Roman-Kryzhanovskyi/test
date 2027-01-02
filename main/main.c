@@ -116,28 +116,30 @@ static esp_err_t start_network_services(void)
         return err;
     }
 
+    bool hpgl_enabled = false;
+    bool grbl_enabled = false;
+
     if (s_grbl_initialized) {
         esp_err_t tcp_9100_err = tcp_9100_start(&s_printer_tcp_config);
-        if (tcp_9100_err != ESP_OK) {
+        if (tcp_9100_err == ESP_OK) {
+            hpgl_enabled = true;
+        } else {
             ESP_LOGE(TAG, "TCP 9100 unavailable: %s", esp_err_to_name(tcp_9100_err));
         }
 
         esp_err_t tcp_9101_err = tcp_9101_start();
-        if (tcp_9101_err != ESP_OK) {
+        if (tcp_9101_err == ESP_OK) {
+            grbl_enabled = true;
+        } else {
             ESP_LOGE(TAG, "TCP 9101 unavailable: %s", esp_err_to_name(tcp_9101_err));
         }
-
-        if (tcp_9100_err == ESP_OK && tcp_9101_err == ESP_OK) {
-            err = printer_start(s_http_server);
-            if (err != ESP_OK) {
-                ESP_LOGE(TAG, "Printer discovery unavailable: %s",
-                         esp_err_to_name(err));
-            }
-        } else {
-            ESP_LOGW(TAG, "Printer discovery skipped because a machine TCP listener failed");
-        }
     } else {
-        ESP_LOGE(TAG, "GRBL unavailable; TCP 9100/9101 and printer discovery are disabled");
+        ESP_LOGE(TAG, "GRBL unavailable; machine TCP listeners are disabled");
+    }
+
+    err = printer_start(s_http_server, hpgl_enabled, grbl_enabled);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Discovery services unavailable: %s", esp_err_to_name(err));
     }
 
     s_services_started = true;
