@@ -90,6 +90,7 @@
             setConnection("connected", "Підключено");
             logLine("— Підключено до GRBL —", "console-system");
             startHeartbeat();
+            togglePolling();
         } catch (error) {
             setConnection("error", error.message === "busy" ? "Зайнято іншим власником" : "Помилка: " + error.message);
             logLine("Помилка підключення: " + error.message, "console-error");
