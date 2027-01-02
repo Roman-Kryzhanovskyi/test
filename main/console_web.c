@@ -26,6 +26,7 @@ typedef struct { char line[CONSOLE_LINE_SIZE]; } console_line_t;
 
 static QueueHandle_t s_lines;
 static SemaphoreHandle_t s_mutex;
+static SemaphoreHandle_t s_command_mutex;
 static bool s_connected;
 static uint32_t s_session;
 static uint32_t s_next_session = 1;
@@ -109,7 +110,11 @@ static void watchdog_task(void *arg)
     (void)arg;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(CONSOLE_WATCHDOG_MS));
-        if (xSemaphoreTake(s_mutex, 0) != pdTRUE) continue;
+        if (xSemaphoreTake(s_command_mutex, 0) != pdTRUE) continue;
+        if (xSemaphoreTake(s_mutex, 0) != pdTRUE) {
+            xSemaphoreGive(s_command_mutex);
+            continue;
+        }
         if (s_connected &&
             (TickType_t)(xTaskGetTickCount() - s_last_activity) >= pdMS_TO_TICKS(CONSOLE_SESSION_MS)) {
             ESP_LOGW(TAG, "Console session expired");
@@ -120,6 +125,7 @@ static void watchdog_task(void *arg)
             xQueueReset(s_lines);
         }
         xSemaphoreGive(s_mutex);
+        xSemaphoreGive(s_command_mutex);
     }
 }
 
@@ -162,9 +168,12 @@ static esp_err_t disconnect_handler(httpd_req_t *req)
 {
     cJSON *root = read_json(req);
     if (!root) return send_error(req, "400 Bad Request", "invalid_json");
-    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) { cJSON_Delete(root); return ESP_FAIL; }
+    if (xSemaphoreTake(s_command_mutex, portMAX_DELAY) != pdTRUE) { cJSON_Delete(root); return ESP_FAIL; }
+    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        xSemaphoreGive(s_command_mutex); cJSON_Delete(root); return ESP_FAIL;
+    }
     if (!session_valid(root)) {
-        cJSON_Delete(root); xSemaphoreGive(s_mutex);
+        cJSON_Delete(root); xSemaphoreGive(s_mutex); xSemaphoreGive(s_command_mutex);
         return send_error(req, "409 Conflict", "stale_session");
     }
     cJSON_Delete(root);
@@ -174,6 +183,7 @@ static esp_err_t disconnect_handler(httpd_req_t *req)
         s_connected = false; s_session = 0; xQueueReset(s_lines);
     }
     xSemaphoreGive(s_mutex);
+    xSemaphoreGive(s_command_mutex);
     if (err != ESP_OK) return send_error(req, "500 Internal Server Error", "close_error");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"status\":\"disconnected\"}");
@@ -219,12 +229,16 @@ static esp_err_t send_handler(httpd_req_t *req)
 
     cJSON *lines = cJSON_CreateArray();
     if (!lines) return send_error(req, "500 Internal Server Error", "out_of_memory");
-    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) { cJSON_Delete(lines); return ESP_FAIL; }
+    if (xSemaphoreTake(s_command_mutex, portMAX_DELAY) != pdTRUE) { cJSON_Delete(lines); return ESP_FAIL; }
+    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        xSemaphoreGive(s_command_mutex); cJSON_Delete(lines); return ESP_FAIL;
+    }
     if (!s_connected || requested != s_session) {
-        xSemaphoreGive(s_mutex); cJSON_Delete(lines);
+        xSemaphoreGive(s_mutex); xSemaphoreGive(s_command_mutex); cJSON_Delete(lines);
         return send_error(req, "409 Conflict", "disconnected");
     }
     s_last_activity = xTaskGetTickCount();
+    xSemaphoreGive(s_mutex);
     xQueueReset(s_lines);
     esp_err_t tx = grbl_send(GRBL_OWNER_WEB_CONSOLE, command);
     esp_err_t result = tx == ESP_OK ? wait_for_ack(lines) : tx;
@@ -232,7 +246,7 @@ static esp_err_t send_handler(httpd_req_t *req)
                          result == ESP_OK ? "ok" :
                          result == ESP_ERR_TIMEOUT ? "timeout" :
                          result == ESP_FAIL ? "grbl_error" : "response_error";
-    xSemaphoreGive(s_mutex);
+    xSemaphoreGive(s_command_mutex);
     if (result == ESP_ERR_TIMEOUT) httpd_resp_set_status(req, "504 Gateway Timeout");
     else if (tx != ESP_OK) httpd_resp_set_status(req, "500 Internal Server Error");
     return send_lines_json(req, status, lines);
@@ -244,19 +258,20 @@ static esp_err_t realtime_handler(httpd_req_t *req)
     if (!root) return send_error(req, "400 Bad Request", "invalid_json");
     const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(root, "command");
     const cJSON *sid = cJSON_GetObjectItemCaseSensitive(root, "session");
-    if (!cJSON_IsString(cmd) || !cmd->valuestring || strlen(cmd->valuestring) != 1 ||
+    if (!cJSON_IsString(cmd) || !cmd->valuestring ||
         !cJSON_IsNumber(sid) || sid->valuedouble != (double)(uint32_t)sid->valuedouble) {
         cJSON_Delete(root);
         return send_error(req, "400 Bad Request", "invalid_parameters");
     }
-    char ch = cmd->valuestring[0];
+    const char *command = cmd->valuestring;
     uint32_t requested = (uint32_t)sid->valuedouble;
     cJSON_Delete(root);
     uint8_t byte;
-    if (ch == '?') byte = '?';
-    else if (ch == '!') byte = '!';
-    else if (ch == '~') byte = '~';
-    else if (ch == '\x18') byte = 0x18;
+    if (!strcmp(command, "jog_cancel")) byte = 0x85;
+    else if (strlen(command) == 1 && command[0] == '?') byte = '?';
+    else if (strlen(command) == 1 && command[0] == '!') byte = '!';
+    else if (strlen(command) == 1 && command[0] == '~') byte = '~';
+    else if (strlen(command) == 1 && command[0] == '\x18') byte = 0x18;
     else return send_error(req, "400 Bad Request", "unsupported_realtime_command");
 
     if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) return ESP_FAIL;
@@ -265,8 +280,8 @@ static esp_err_t realtime_handler(httpd_req_t *req)
         return send_error(req, "409 Conflict", "disconnected");
     }
     s_last_activity = xTaskGetTickCount();
-    esp_err_t err = grbl_send_data(GRBL_OWNER_WEB_CONSOLE, &byte, 1);
     xSemaphoreGive(s_mutex);
+    esp_err_t err = grbl_send_data(GRBL_OWNER_WEB_CONSOLE, &byte, 1);
     if (err != ESP_OK) return send_error(req, "500 Internal Server Error", "send_error");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"status\":\"sent\"}");
@@ -285,12 +300,16 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_Delete(root);
     cJSON *lines = cJSON_CreateArray();
     if (!lines) return send_error(req, "500 Internal Server Error", "out_of_memory");
-    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) { cJSON_Delete(lines); return ESP_FAIL; }
+    if (xSemaphoreTake(s_command_mutex, portMAX_DELAY) != pdTRUE) { cJSON_Delete(lines); return ESP_FAIL; }
+    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        xSemaphoreGive(s_command_mutex); cJSON_Delete(lines); return ESP_FAIL;
+    }
     if (!s_connected || requested != s_session) {
-        xSemaphoreGive(s_mutex); cJSON_Delete(lines);
+        xSemaphoreGive(s_mutex); xSemaphoreGive(s_command_mutex); cJSON_Delete(lines);
         return send_error(req, "409 Conflict", "disconnected");
     }
     s_last_activity = xTaskGetTickCount();
+    xSemaphoreGive(s_mutex);
     xQueueReset(s_lines);
     const uint8_t query = '?';
     esp_err_t tx = grbl_send_data(GRBL_OWNER_WEB_CONSOLE, &query, 1);
@@ -303,7 +322,7 @@ static esp_err_t status_handler(httpd_req_t *req)
             result = ESP_OK;
         }
     }
-    xSemaphoreGive(s_mutex);
+    xSemaphoreGive(s_command_mutex);
     const char *status = result == ESP_OK ? "ok" : result == ESP_ERR_TIMEOUT ? "timeout" : "send_error";
     return send_lines_json(req, status, lines);
 }
@@ -313,7 +332,8 @@ esp_err_t console_web_register_http_handlers(httpd_handle_t server)
     if (!server || s_mutex || s_lines) return ESP_ERR_INVALID_STATE;
     s_lines = xQueueCreate(CONSOLE_QUEUE_SIZE, sizeof(console_line_t));
     s_mutex = xSemaphoreCreateMutex();
-    if (!s_lines || !s_mutex) return ESP_ERR_NO_MEM;
+    s_command_mutex = xSemaphoreCreateMutex();
+    if (!s_lines || !s_mutex || !s_command_mutex) return ESP_ERR_NO_MEM;
     if (xTaskCreate(watchdog_task, "console_watchdog", 3072, NULL, 5, NULL) != pdPASS)
         return ESP_ERR_NO_MEM;
 
