@@ -189,6 +189,12 @@ static esp_err_t save_pending_credentials(const char *ssid, const char *password
     err = nvs_set_str(handle, WIFI_PENDING_SSID_KEY, ssid);
     if (err == ESP_OK) err = nvs_set_str(handle, WIFI_PENDING_PASS_KEY, password);
     if (err == ESP_OK) err = nvs_set_u8(handle, WIFI_PENDING_AUTH_KEY, (uint8_t)auth_mode);
+    if (err == ESP_OK) {
+        esp_err_t force_err = nvs_erase_key(handle, "wifi_force_ap");
+        if (force_err != ESP_OK && force_err != ESP_ERR_NVS_NOT_FOUND) {
+            err = force_err;
+        }
+    }
     if (err == ESP_OK) err = nvs_commit(handle);
     nvs_close(handle);
     return err;
