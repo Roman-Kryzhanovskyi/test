@@ -87,6 +87,17 @@
           </div>
         </div>
 
+        <div class="wifi-form-grid wifi-retry-settings">
+          <div class="wifi-field">
+            <label for="wifi-max-retries">Кількість спроб підключення</label>
+            <input type="number" id="wifi-max-retries" min="5" max="10" step="1" value="10">
+          </div>
+          <div class="wifi-field">
+            <label for="wifi-retry-delay">Інтервал між спробами, мс</label>
+            <input type="number" id="wifi-retry-delay" min="1000" max="5000" step="500" value="3000">
+          </div>
+        </div>
+
         <div class="wifi-actions">
           <button type="button" class="wifi-btn wifi-btn-primary" id="btn-action" onclick="handleActionButton()">
             Підключитись
