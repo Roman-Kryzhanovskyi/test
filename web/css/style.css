@@ -841,3 +841,41 @@ button:disabled {
         width: min(100%, 320px);
     }
 }
+
+
+/* Налаштування та керування ручним Jog */
+.console-jog-settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+    margin-top: 8px;
+}
+.console-jog-settings label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 10px;
+}
+.console-jog-settings input {
+    width: 92px;
+    height: 29px;
+    padding: 4px 7px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    background: white;
+    font-size: 12px;
+}
+.console-jog-settings span {
+    color: var(--muted);
+    font-size: 10px;
+    padding-bottom: 7px;
+}
+.console-jog-buttons button {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.console-jog-buttons button:active { background: #d5e4f8; }
