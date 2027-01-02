@@ -11,6 +11,7 @@ static SemaphoreHandle_t s_start_sem;
 static esp_err_t s_start_result = ESP_FAIL;
 static TaskHandle_t s_task_handle;
 static int s_listen_socket = -1;
+static volatile int s_client_socket = -1;
 static volatile bool s_stop_requested;
 
 static void signal_start_result(esp_err_t result)
@@ -112,6 +113,7 @@ static void tcp_print_server_task(void *argument)
             continue;
         }
 
+        s_client_socket = sock;
         ESP_LOGI(TAG, "Прийнято вхідне з'єднання друку");
         struct timeval recv_timeout = {
             .tv_sec = 1,
@@ -131,6 +133,7 @@ static void tcp_print_server_task(void *argument)
         printf("\n");
         ESP_LOGI(TAG, "Завдання друку завершено");
         close(sock);
+        s_client_socket = -1;
     }
 }
 
@@ -195,6 +198,8 @@ void tcp_9100_stop(void)
     }
 
     s_stop_requested = true;
+    if (s_listen_socket >= 0) shutdown(s_listen_socket, SHUT_RDWR);
+    if (s_client_socket >= 0) shutdown(s_client_socket, SHUT_RDWR);
 }
 
 bool tcp_9100_is_stopped(void)
