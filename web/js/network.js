@@ -54,6 +54,9 @@ function renderWifiStatus(data) {
         manualField.classList.remove("wifi-hidden");
     } else if (ssidSelect) {
         ssidSelect.disabled = false;
+        if (ssidSelect.value !== "__manual__") {
+            manualField.classList.add("wifi-hidden");
+        }
     }
 
     const topStatus = document.getElementById("network-top-status");
