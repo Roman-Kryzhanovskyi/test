@@ -316,7 +316,7 @@ function startDeviceReconnectMonitor() {
                     candidateIp = state.ip || candidateIp;
                     statusText.textContent = "Нову мережу перевірено успішно";
                     details.textContent = "ESP32 завершує перезапуск у звичайному режимі STA. Якщо комп’ютер або телефон ще підключений до Plotter_Setup, перемкніть його на нову Wi-Fi мережу.";
-                } else if (state.ap_enabled) {
+                } else if (state.ap_enabled && !candidateVerified) {
                     const retryCountDraft = document.getElementById("wifi-max-retries").value;
                     const retryDelayDraft = document.getElementById("wifi-retry-delay").value;
                     await refreshWifiStatus();
