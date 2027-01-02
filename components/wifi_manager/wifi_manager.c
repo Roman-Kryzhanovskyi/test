@@ -17,6 +17,7 @@ static volatile bool s_pending_credentials;
 static wifi_auth_mode_t s_sta_auth_mode = WIFI_AUTH_OPEN;
 static uint8_t s_ap_max_connections = WIFI_MANAGER_AP_MAX_CONNECTIONS;
 static volatile bool s_reconnect_task_running;
+static volatile bool s_reconnect_event_pending;
 static volatile uint8_t s_retry_count;
 static uint8_t s_max_retries = 5;
 static uint32_t s_retry_delay_ms = 1000;
@@ -577,14 +578,10 @@ static void reconnect_task(void *argument)
 
     vTaskDelay(pdMS_TO_TICKS(s_retry_delay_ms));
 
-    s_reconnect_task_running = false;
-
-    if (s_manual_disconnect || s_reconfiguring || s_sta_connected) {
-        vTaskDelete(NULL);
-        return;
-    }
-
-    if (!s_sta_configured) {
+    if (s_manual_disconnect || s_reconfiguring || s_sta_connected ||
+        !s_sta_configured) {
+        s_reconnect_event_pending = false;
+        s_reconnect_task_running = false;
         vTaskDelete(NULL);
         return;
     }
@@ -598,15 +595,17 @@ static void reconnect_task(void *argument)
                  (unsigned)s_max_retries);
 
         esp_err_t err = esp_wifi_connect();
+        s_reconnect_task_running = false;
 
-        if (err != ESP_OK) {
-            ESP_LOGW(TAG,
-                     "esp_wifi_connect: %s",
-                     esp_err_to_name(err));
+        bool retry_pending = s_reconnect_event_pending;
+        s_reconnect_event_pending = false;
 
+        if (err != ESP_OK || retry_pending) {
             schedule_reconnect();
         }
     } else {
+        s_reconnect_event_pending = false;
+        s_reconnect_task_running = false;
         switch_to_ap_mode();
     }
 
@@ -629,9 +628,11 @@ static void schedule_reconnect(void)
     }
 
     if (s_reconnect_task_running) {
+        s_reconnect_event_pending = true;
         return;
     }
 
+    s_reconnect_event_pending = false;
     s_reconnect_task_running = true;
 
     if (xTaskCreate(reconnect_task,
@@ -641,15 +642,15 @@ static void schedule_reconnect(void)
                     4,
                     NULL) != pdPASS) {
 
+        s_reconnect_event_pending = false;
         s_reconnect_task_running = false;
 
         ESP_LOGE(TAG,
-                 "Не вдалося створити задачу повторного підключення");
+                 "Не вдалося створити задачу повторного підключення; переходжу в AP");
 
         switch_to_ap_mode();
     }
 }
-
 
 /* -------------------------------------------------------------------------- */
 /* Обробник Wi-Fi подій                                                        */
