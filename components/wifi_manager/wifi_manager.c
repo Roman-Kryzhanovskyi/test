@@ -611,7 +611,7 @@ static void reconnect_task(void *argument)
 
 static void schedule_reconnect(void)
 {
-    if (s_manual_disconnect || s_reconfiguring || s_sta_connected) {
+    if (s_sta_connected) {
         return;
     }
 
@@ -731,9 +731,7 @@ static void wifi_event_handler(void *argument,
 
         notify_event(WIFI_MANAGER_EVENT_STA_DISCONNECTED);
 
-        if (s_sta_configured &&
-            !s_manual_disconnect &&
-            !s_reconfiguring) {
+        if (s_sta_configured) {
 
             schedule_reconnect();
         }
