@@ -7,6 +7,7 @@ static const char *TAG = "WIFI_MANAGER";
 static esp_netif_t *s_sta_netif;
 static bool s_initialized;
 static bool s_sta_connected;
+static bool s_ap_started;
 static bool s_sta_configured;
 static bool s_manual_disconnect;
 static bool s_reconfiguring;
@@ -55,7 +56,7 @@ bool wifi_manager_is_connected(void)
 
 bool wifi_manager_is_ap_active(void)
 {
-    return wifi_is_ap_mode_active();
+    return s_ap_started;
 }
 
 esp_err_t wifi_manager_get_sta_ip_info(esp_netif_ip_info_t *ip_info)
@@ -77,7 +78,7 @@ esp_err_t wifi_manager_get_status(wifi_manager_status_t *status)
     memset(status, 0, sizeof(*status));
 
     status->sta_connected = s_sta_connected;
-    status->ap_active = wifi_is_ap_mode_active();
+    status->ap_active = s_ap_started;
 
     strncpy(status->ssid, s_connected_ssid, sizeof(status->ssid) - 1);
     strncpy(status->ip, s_sta_ip, sizeof(status->ip) - 1);
@@ -599,12 +600,14 @@ static void wifi_event_handler(void *argument,
 
     if (event_base == WIFI_EVENT &&
         event_id == WIFI_EVENT_AP_START) {
+        s_ap_started = true;
         notify_event(WIFI_MANAGER_EVENT_AP_STARTED);
         return;
     }
 
     if (event_base == WIFI_EVENT &&
         event_id == WIFI_EVENT_AP_STOP) {
+        s_ap_started = false;
         notify_event(WIFI_MANAGER_EVENT_AP_STOPPED);
         return;
     }
@@ -715,7 +718,7 @@ static void wifi_event_handler(void *argument,
          * Під час звичайного запуску пристрій уже працює
          * в режимі STA, тому додаткове перемикання не потрібне.
          */
-        if (wifi_is_ap_mode_active()) {
+        if (wifi_is_ap_mode_active() && !s_keep_ap_after_connect) {
             esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
 
             if (err == ESP_OK) {
@@ -830,6 +833,7 @@ esp_err_t wifi_manager_init(const wifi_manager_config_t *config,
             : defaults.retry_delay_ms;
 
     s_keep_ap_after_connect = cfg.keep_ap_after_connect;
+    s_ap_started = false;
 
     s_ap_max_connections =
         cfg.ap_max_connections
