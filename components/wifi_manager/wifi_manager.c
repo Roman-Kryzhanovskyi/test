@@ -751,7 +751,7 @@ static void wifi_event_handler(void *argument,
 
             /*
              * Перша спроба враховується в загальному ліміті.
-             * Наступні чотири спроби виконуються через reconnect_task().
+             * Наступні спроби до налаштованого ліміту виконує reconnect_task().
              */
             s_retry_count = 1;
 
