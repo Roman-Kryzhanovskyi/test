@@ -1158,12 +1158,20 @@ static esp_err_t grbl_web_archive_post_handler(httpd_req_t *req)
     cJSON *root = cJSON_Parse(body);
     cJSON *bank_item = root ? cJSON_GetObjectItemCaseSensitive(root, "bank") : NULL;
     cJSON *settings = root ? cJSON_GetObjectItemCaseSensitive(root, "settings") : NULL;
-    uint8_t bank = cJSON_IsNumber(bank_item) ? (uint8_t)bank_item->valueint : 1;
+    uint8_t bank = 1;
 
-    if ((bank != 1 && bank != 2) || !cJSON_IsArray(settings) ||
-        cJSON_GetArraySize(settings) == 0) {
+    if (bank_item != NULL) {
+        if (!cJSON_IsNumber(bank_item) ||
+            (bank_item->valuedouble != 1.0 && bank_item->valuedouble != 2.0)) {
+            cJSON_Delete(root);
+            return grbl_web_send_error(req, "400 Bad Request", "invalid_bank");
+        }
+        bank = (uint8_t)bank_item->valueint;
+    }
+
+    if (!cJSON_IsArray(settings) || cJSON_GetArraySize(settings) == 0) {
         cJSON_Delete(root);
-        return grbl_web_send_error(req, "400 Bad Request", "invalid_settings_or_bank");
+        return grbl_web_send_error(req, "400 Bad Request", "invalid_settings");
     }
 
     cJSON *item = NULL;
