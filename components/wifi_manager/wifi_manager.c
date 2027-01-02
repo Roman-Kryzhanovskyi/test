@@ -664,14 +664,18 @@ static void wifi_event_handler(void *argument,
 
     if (event_base == WIFI_EVENT &&
         event_id == WIFI_EVENT_AP_START) {
+        portENTER_CRITICAL(&s_status_mux);
         s_ap_started = true;
+        portEXIT_CRITICAL(&s_status_mux);
         notify_event(WIFI_MANAGER_EVENT_AP_STARTED);
         return;
     }
 
     if (event_base == WIFI_EVENT &&
         event_id == WIFI_EVENT_AP_STOP) {
+        portENTER_CRITICAL(&s_status_mux);
         s_ap_started = false;
+        portEXIT_CRITICAL(&s_status_mux);
         notify_event(WIFI_MANAGER_EVENT_AP_STOPPED);
         return;
     }
